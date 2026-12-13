@@ -28,6 +28,15 @@ __pycache__/
 # 打包时生成的构建信息（含旧提交号，不入库）
 src/_build_info.py
 
+# 旧压缩包残留的桌面版模块（本仓库已不含，服务器上是遗留文件，忽略即可）
+src/desktop_app.py
+src/fonts.py
+src/plotpage.py
+src/web_desktop.py
+src/web_sidecar.py
+src/test_*.py
+requirements.txt
+
 # 打包产物（本仓库只做 Web 部署，不打包桌面版）
 dist/
 build/
