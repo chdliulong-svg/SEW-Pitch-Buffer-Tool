@@ -42,6 +42,7 @@ dist/
 build/
 *.exe
 *.spec
+*.tar.gz
 
 # 桌面版 / Electron / 文档 / 本地工具目录（本仓库不再包含）
 electron/
