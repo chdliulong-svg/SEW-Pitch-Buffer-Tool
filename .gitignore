@@ -25,6 +25,9 @@ output/
 __pycache__/
 *.py[cod]
 
+# 打包时生成的构建信息（含旧提交号，不入库）
+src/_build_info.py
+
 # 打包产物（本仓库只做 Web 部署，不打包桌面版）
 dist/
 build/
