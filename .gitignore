@@ -35,6 +35,7 @@ src/plotpage.py
 src/web_desktop.py
 src/web_sidecar.py
 src/test_*.py
+src/test_*.js
 requirements.txt
 
 # 打包产物（本仓库只做 Web 部署，不打包桌面版）
