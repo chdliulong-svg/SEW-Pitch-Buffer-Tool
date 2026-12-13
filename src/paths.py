@@ -86,12 +86,13 @@ def ensure_dirs():
 
 
 def list_mapping_configs():
-    """列出 resources/mappings 下所有可用的映射配置名称（不含 .json 后缀）。"""
+    """列出 resources/mappings 下所有可用的映射配置名称（不含 .json 后缀与 .default.json 模板）。"""
     if not os.path.isdir(MAPPINGS_DIR):
         return []
     out = []
     for fn in sorted(os.listdir(MAPPINGS_DIR)):
-        if fn.lower().endswith('.json'):
+        low = fn.lower()
+        if low.endswith('.json') and not low.endswith('.default.json'):
             out.append(os.path.splitext(fn)[0])
     return out
 
@@ -100,6 +101,7 @@ def find_mapping_config(name_or_path=None):
     """
     定位映射配置文件。支持传入配置名（如 'X3'）、文件名（'X3.json'）或绝对/相对路径。
     未指定时优先读取环境变量 PITCH_MAPPING_CONFIG，否则使用默认配置 X3。
+    若目标 <name>.json 尚未初始化，则回退查找同名 <name>.default.json 模板。
     """
     target = name_or_path or os.environ.get('PITCH_MAPPING_CONFIG') or DEFAULT_MAPPING_NAME
     if os.path.isfile(target):
@@ -108,6 +110,11 @@ def find_mapping_config(name_or_path=None):
     p = os.path.join(MAPPINGS_DIR, fn)
     if os.path.isfile(p):
         return p
+    if not fn.lower().endswith('.default.json'):
+        stem = os.path.splitext(fn)[0]
+        p_def = os.path.join(MAPPINGS_DIR, stem + '.default.json')
+        if os.path.isfile(p_def):
+            return p_def
     return None
 
 
