@@ -13,10 +13,18 @@ git init
 git remote add origin https://github.com/chdliulong-svg/SEW-Pitch-Buffer-Tool.git
 git fetch origin main
 
-# 让本地 main 指向远程版本，保留现有工作区文件
-git reset --mixed origin/main
-git branch --set-upstream-to=origin/main main 2>/dev/null || git checkout -b main --track origin/main
+# 分支改名为 main（git init 默认建 master）
+git branch -M main
+
+# 让代码文件对齐新仓库；只检出明确列出的路径，不碰本地配置和数据
+git checkout origin/main -- .gitattributes .gitignore README.md \
+    deploy resources/mappings/X3.default.json requirements-web.txt
+
+# 设置跟踪关系，之后才能直接 git pull
+git branch --set-upstream-to=origin/main main
 ```
+
+> 注意：第一次 `git fetch` 若因网络超时失败，重跑一次即可，后面的命令依赖它成功。
 
 ## 2. 确认本地配置未被纳入版本控制
 
@@ -24,12 +32,12 @@ git branch --set-upstream-to=origin/main main 2>/dev/null || git checkout -b mai
 git status --short
 ```
 
-应**看不到**以下文件（它们已被 `.gitignore` 忽略）：
+正常应**完全为空**。至少**不能出现**以下文件（它们必须被 `.gitignore` 忽略）：
 
 - `deploy/linux/.env`
 - `resources/mappings/X3.json`（你在 `/config` 改过的配置）
 - `output/`（上传的文件）
-- `resources/bit_tables.json`、`resources/vendor_faults.json`
+- `.venv/`、`resources/bit_tables.json`、`resources/vendor_faults.json`
 
 如果 `git status` 里出现了这些文件，说明 `.gitignore` 没生效，先别继续，检查原因。
 
