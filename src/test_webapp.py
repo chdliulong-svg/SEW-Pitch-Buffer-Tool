@@ -1,0 +1,389 @@
+# -*- coding: utf-8 -*-
+"""
+test_webapp.py —— Web 版 FastAPI 接口自动化回归测试（零额外依赖）
+
+用法:
+    python src/test_webapp.py
+    python src/test_webapp.py --url http://127.0.0.1:8080
+"""
+
+import argparse
+import gzip
+import json
+import math
+import os
+import re
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+SRC_DIR = os.path.dirname(os.path.abspath(__file__))
+if SRC_DIR not in sys.path:
+    sys.path.insert(0, SRC_DIR)
+
+SAMPLE_NAME = 'F374b16_2026_11_26_13_14_300312_E.sec'
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _req(base, method, path, body=None, headers=None, follow_redirect=True):
+    hdrs = dict(headers or {})
+    data = None
+    if body is not None:
+        if isinstance(body, (dict, list)):
+            data = json.dumps(body).encode('utf-8')
+            hdrs.setdefault('Content-Type', 'application/json')
+        elif isinstance(body, bytes):
+            data = body
+        else:
+            data = str(body).encode('utf-8')
+    req = urllib.request.Request(base + path, data=data, headers=hdrs, method=method)
+    opener = urllib.request.build_opener() if follow_redirect else urllib.request.build_opener(_NoRedirectHandler())
+    try:
+        with opener.open(req, timeout=30) as resp:
+            raw = resp.read()
+            rh = {k.lower(): v for k, v in resp.headers.items()}
+            if rh.get('content-encoding') == 'gzip':
+                raw = gzip.decompress(raw)
+            return resp.status, rh, raw
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        rh = {k.lower(): v for k, v in e.headers.items()}
+        return e.code, rh, raw
+
+
+def _start_ephemeral_server():
+    import uvicorn
+    import web_app
+
+    sock = socket.socket()
+    sock.bind(('127.0.0.1', 0))
+    port = sock.getsockname()[1]
+    sock.close()
+
+    cfg = uvicorn.Config(web_app.app, host='127.0.0.1', port=port, log_level='error')
+    srv = uvicorn.Server(cfg)
+    th = threading.Thread(target=srv.run, daemon=True)
+    th.start()
+    base = f'http://127.0.0.1:{port}'
+    for _ in range(50):
+        try:
+            st, _, _ = _req(base, 'GET', '/api/health')
+            if st == 200:
+                return base, srv
+        except Exception:
+            pass
+        time.sleep(0.1)
+    raise RuntimeError('临时测试服务启动超时')
+
+
+def run_tests(base):
+    # 0. 鉴权拦截与登录页测试
+    st, hdrs, _ = _req(base, 'GET', '/', follow_redirect=False)
+    assert st == 302 and '/login' in hdrs.get('location', ''), f'expected 302 -> /login, got {st} {hdrs.get("location")}'
+
+    st, hdrs, raw = _req(base, 'GET', '/login')
+    login_txt = raw.decode('utf-8')
+    assert st == 200 and 'id="loginForm"' in login_txt and 'id="password"' in login_txt
+
+    st, _, _ = _req(base, 'GET', '/api/mappings')
+    assert st == 401, f'expected 401 unauthenticated /api/mappings, got {st}'
+
+    st, _, _ = _req(base, 'POST', '/api/login', {'password': 'wrong'})
+    assert st == 401, f'expected 401 on wrong password, got {st}'
+
+    st, hdrs, raw = _req(base, 'POST', '/api/login', {'password': '1234'})
+    assert st == 200 and json.loads(raw).get('ok') is True
+    m_ck = re.search(r'(pitch_auth=[^;]+)', hdrs.get('set-cookie', ''))
+    assert m_ck, f'missing pitch_auth cookie in {hdrs.get("set-cookie")}'
+    auth_cookie = m_ck.group(1)
+    # 登录凭证需持久化：重启服务后仍可用（无需再次输入密码）
+    import web_app as _W
+    _store = _W._auth_store_path()
+    assert _store and os.path.isfile(_store), 'auth token store file missing'
+    _tok = auth_cookie.split('=', 1)[1]
+    assert _tok in _W._load_auth_tokens(), 'token not persisted to disk'
+    _ck = hdrs.get('set-cookie', '')
+    assert 'Max-Age=' in _ck and int(re.search(r'Max-Age=(\d+)', _ck).group(1)) >= 86400
+
+    def req_auth(method, path, body=None, headers=None, follow_redirect=True):
+        h = dict(headers or {})
+        h['Cookie'] = auth_cookie
+        return _req(base, method, path, body=body, headers=h, follow_redirect=follow_redirect)
+
+    # 1. 首页与配置页 HTML、自动 mtime 版本号、防缓存头、页签与面板对齐
+    st, hdrs, raw = req_auth('GET', '/')
+    txt = raw.decode('utf-8')
+    assert st == 200
+    assert 'no-store' in hdrs.get('cache-control', '')
+    for mod in ('core.js', 'tree.js', 'plot.js', 'tabs.js', 'init.js'):
+        assert re.search(r'/static/js/%s\?v=\d+' % re.escape(mod), txt), f'missing {mod}'
+    tabs = re.findall(r'data-tab="([^"]+)"', txt)
+    panes = re.findall(r'id="pane-([^"]+)"', txt)
+    assert tabs == panes, f'tabs {tabs} != panes {panes}'
+    assert tabs[-1] == 'stats', f'stats should be last tab, got {tabs}'
+
+    st, hdrs, raw = req_auth('GET', '/config')
+    cfg_txt = raw.decode('utf-8')
+    assert st == 200
+    assert 'no-store' in hdrs.get('cache-control', '')
+    assert 'paneVendorFault' in cfg_txt
+    assert re.search(r'/static/config\.js\?v=\d+', cfg_txt)
+
+    # 2. 健康检查与安全边界（样本接口已移除 & 非宽表 CSV / 未知后缀上传拒绝）
+    st, _, raw = req_auth('GET', '/api/health')
+    assert st == 200 and json.loads(raw).get('ok') is True
+
+    st, _, _ = req_auth('GET', '/api/samples')
+    assert st == 404, f'expected 404 for removed /api/samples, got {st}'
+
+    boundary = '----TestBoundary12345'
+    mp = (
+        f'--{boundary}\r\n'
+        'Content-Disposition: form-data; name="file"; filename="bad.csv"\r\n'
+        'Content-Type: text/csv\r\n\r\na,b\n1,2\n\r\n'
+        f'--{boundary}--\r\n'
+    ).encode('utf-8')
+    st, _, _ = req_auth('POST', '/api/upload', mp, {'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    assert st == 400, f'expected 400 for non-buffer .csv upload, got {st}'
+
+    mp_bad = (
+        f'--{boundary}\r\n'
+        'Content-Disposition: form-data; name="file"; filename="data.xlsx"\r\n'
+        'Content-Type: application/octet-stream\r\n\r\nXXXX\r\n'
+        f'--{boundary}--\r\n'
+    ).encode('utf-8')
+    st, _, _ = req_auth('POST', '/api/upload', mp_bad, {'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    assert st == 400, f'expected 400 for .xlsx upload, got {st}'
+
+    # 2b. 主控 buffer 解密宽表 CSV 可上传并解析
+    mini_lines = ['V1.0.98.3,WTC-Para:mini']
+    mini_lines.append('Timestamp,gPitPosEnc1[0],gDriverErrorWord1,guPit_StatWord[0]')
+    for i in range(10):
+        mini_lines.append('2026-01-02/03:04:05.%03d,%d,0,1' % (i * 20, 100 + i))
+    mini_csv = ('\r\n'.join(mini_lines) + '\r\n').encode('utf-8')
+    mp_csv = (
+        f'--{boundary}\r\n'
+        'Content-Disposition: form-data; name="file"; filename="mini_buffer.csv"\r\n'
+        'Content-Type: text/csv\r\n\r\n'
+    ).encode('utf-8') + mini_csv + f'\r\n--{boundary}--\r\n'.encode('utf-8')
+    st, _, raw = req_auth('POST', '/api/upload', mp_csv, {'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    assert st == 200, f'expected 200 for buffer CSV upload, got {st}: {raw[:300]}'
+    ov_csv = json.loads(raw)
+    csv_sid = ov_csv['sessionId']
+    assert ov_csv['meta'].get('source') == 'csv', f"source != csv: {ov_csv['meta'].get('source')}"
+    assert ov_csv['meta']['totalLines'] == 10, ov_csv['meta']['totalLines']
+    assert ov_csv['meta']['nChannels'] == 3, ov_csv['meta']['nChannels']
+    assert abs(ov_csv['meta']['duration'] - 0.18) < 1e-6, ov_csv['meta']['duration']
+    st, _, raw = req_auth('POST', '/api/series',
+                          {'sessionId': csv_sid, 'keys': [{'axis': 1, 'key': 'gPitPosEnc1[0]'}], 'maxPoints': 100})
+    assert st == 200
+    ser = json.loads(raw)['series'][0]
+    assert ser.get('ok') is True, f'CSV series not ok: {ser.get("key")}'
+    ys = [v for v in ser['values'] if v is not None]
+    assert ys and abs(max(ys) - 109) < 1e-6, f'CSV series wrong: {ser["values"][:3]}'
+    st, _, raw = req_auth('GET', f'/api/snapshot/{csv_sid}')
+    assert st == 200, f'snapshot on CSV session failed: {st}'
+
+    # 3. 上传加载 .sec + GZip 压缩 + /api/series (含 RMS)
+    sec_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'samples', SAMPLE_NAME)
+    with open(sec_path, 'rb') as sf:
+        sec_bytes = sf.read()
+    mp_sec = (
+        f'--{boundary}\r\n'
+        f'Content-Disposition: form-data; name="file"; filename="{SAMPLE_NAME}"\r\n'
+        'Content-Type: application/octet-stream\r\n\r\n'
+    ).encode('utf-8') + sec_bytes + f'\r\n--{boundary}--\r\n'.encode('utf-8')
+    st, _, raw = req_auth('POST', '/api/upload', mp_sec, {'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    assert st == 200
+    sid = json.loads(raw)['sessionId']
+
+    st, hdrs, raw = req_auth(
+        'POST', '/api/series',
+        {'sessionId': sid, 'keys': [{'axis': 1, 'key': 'gPitPosEnc1[0]'}], 'maxPoints': 500},
+        headers={'Accept-Encoding': 'gzip'},
+    )
+    assert st == 200
+    assert hdrs.get('content-encoding') == 'gzip', f'expected gzip, got {hdrs.get("content-encoding")}'
+    stats = json.loads(raw)['series'][0]['stats']
+    assert 'rms' in stats and math.isfinite(stats['rms'])
+    expected_rms = math.sqrt(stats['mean'] ** 2 + stats['std'] ** 2)
+    assert abs(stats['rms'] - expected_rms) < 1e-4, f"rms mismatch: {stats['rms']} vs {expected_rms}"
+
+    # 4. 通讯质量 20ms 区段分析 + 100ms 阈值 + 图形时间线 modeSegments / tMin / tMax
+    st, _, raw = req_auth('GET', f'/api/events/{sid}')
+    assert st == 200
+    ev_data = json.loads(raw)
+    cq = ev_data['commQuality']
+    assert cq['hasAlert'] is False
+    assert cq['overallGrade'] == '优秀', f"unexpected grade: {cq}"
+    assert len(cq['incidents']) == 0, f"unexpected incidents: {cq['incidents']}"
+    ms = ev_data.get('modeSegments', {})
+    assert ms and any(len(ms.get(str(a), [])) > 0 for a in (1, 2, 3)), f'expected modeSegments, got {ms}'
+    assert isinstance(ev_data.get('tMin'), (int, float)) and isinstance(ev_data.get('tMax'), (int, float))
+    assert ev_data['tMax'] > ev_data['tMin'], f"bad time bounds: {ev_data.get('tMin')}..{ev_data.get('tMax')}"
+
+    # 5. 分轴混合供应商重载 + tripCount 准确性（待定供应商 gnxk 不误报 SEPE25 tripCount）
+    st, _, raw = req_auth(
+        'POST', f'/api/reload/{sid}',
+        {'mapping': 'X3', 'vendor': {'1': 'sepe25', '2': 'gnxk', '3': 'sungrow'}},
+    )
+    assert st == 200
+    rel_data = json.loads(raw)
+    new_sid = rel_data['sessionId']
+    cov = rel_data['pfuCoverage']
+    assert cov['1']['vendorKey'] == 'sepe25'
+    assert cov['2']['vendorKey'] == 'gnxk' and cov['2']['pending'] is True
+    assert cov['3']['vendorKey'] == 'sungrow'
+
+    st, _, raw = req_auth('GET', f'/api/snapshot/{new_sid}')
+    assert st == 200
+    ax2_fault = next(f for f in json.loads(raw)['faults'] if f['axis'] == 2)
+    assert ax2_fault['active'][0]['code'] == 'Bit12'
+    assert ax2_fault['active'][0]['level'] == 'bit'
+
+    st, _, raw = req_auth(
+        'POST', '/api/series',
+        {'sessionId': new_sid, 'keys': [{'axis': 2, 'key': 'PFU32_2_tripCount'}], 'maxPoints': 500},
+    )
+    assert st == 200
+    assert json.loads(raw)['series'][0]['stats']['max'] == 0.0
+
+    # 6. 供应商故障字编辑 API（保存 → 生效 → 恢复默认）
+    st, _, raw = req_auth('GET', '/api/vendor_faults/gnxk')
+    assert st == 200
+    vf_data = json.loads(raw)
+    assert vf_data['pending'] is True
+    bits = vf_data['bits']
+    for b in bits:
+        if b['bit'] == 12:
+            b.update({'code': 'GNXK_12', 'desc': 'TestFault12', 'level': 'trip'})
+    st, _, raw = req_auth('POST', '/api/vendor_faults/gnxk', {'name': '国能信控', 'frame_mode': 'l30', 'bits': bits})
+    assert st == 200 and json.loads(raw)['spec']['pending'] is False
+
+    st, _, raw = req_auth('POST', f'/api/reload/{new_sid}', {'mapping': 'X3', 'vendor': {'2': 'gnxk'}})
+    assert st == 200
+    reloaded_sid = json.loads(raw)['sessionId']
+    st_old, _, _ = req_auth('GET', f'/api/session/{new_sid}')
+    assert st_old == 404, f'expected old sid {new_sid} cleaned after reload, got {st_old}'
+    st, _, raw = req_auth('GET', f'/api/snapshot/{reloaded_sid}')
+    ax2_f2 = next(f for f in json.loads(raw)['faults'] if f['axis'] == 2)
+    assert ax2_f2['active'][0]['code'] == 'GNXK_12'
+
+    st, _, raw = req_auth('DELETE', '/api/vendor_faults/gnxk')
+    assert st == 200 and json.loads(raw)['spec']['pending'] is True
+
+    # 6b. 状态字/控制字位表编辑 API（保存 → 解码生效 → 恢复默认）
+    st, _, raw = req_auth('GET', '/api/bit_tables')
+    assert st == 200
+    bt_list = json.loads(raw)['tables']
+    assert len(bt_list) == 8, f'期望 8 张位表，实际 {len(bt_list)}'
+    assert all(t['kind'] == 'bit' for t in bt_list), '不应残留枚举表'
+    assert not any(t['name'] == 'DRIVE_STATE_ENUM' for t in bt_list), '无协议依据的枚举表应已删除'
+    assert next(t for t in bt_list if t['name'] == 'STATUS2_BITS')['customized'] is False
+
+    st, _, raw = req_auth('GET', '/api/bit_tables/STATUS2_BITS')
+    assert st == 200
+    bt = json.loads(raw)
+    assert len(bt['rows']) == 16, '位表应补齐 bit0~bit15'
+    assert bt['rows'][12]['sym'] == 'Reserved'
+    rows = bt['rows']
+    rows[12].update({'sym': 'CapModuleTest', 'desc': '位表编辑测试'})
+    st, _, raw = req_auth('POST', '/api/bit_tables/STATUS2_BITS', {'rows': rows})
+    assert st == 200
+    assert json.loads(raw)['table']['customized'] is True
+
+    # 重新解码后新位定义应出现在信号清单中
+    st, _, raw = req_auth('POST', f'/api/reload/{reloaded_sid}', {'mapping': 'X3', 'vendor': {'2': 'gnxk'}})
+    assert st == 200
+    reloaded_sid = json.loads(raw)['sessionId']
+    st, _, raw = req_auth('GET', f'/api/signals/{reloaded_sid}')
+    assert st == 200
+    all_keys = [it['key']
+                for ax in json.loads(raw)['axes']
+                for g in ax['groups']
+                for it in g['signals']]
+    assert any('bit12_CapModuleTest' in k for k in all_keys), '位表修改未生效到解码结果'
+
+    # gPitch{n}Status1 = 协议表13 PitchStatus1，应按位展开（不再有 0~3 枚举派生信号）
+    assert not any('Status1_decoded' in k for k in all_keys), '不应残留 Status1 枚举派生信号'
+    assert any('Status1.bit0_STAT_Enpo' in k for k in all_keys), 'Status1 应按位展开'
+    assert any('gPitch1Status1_raw' in k for k in all_keys), 'Status1 原始整字应存在'
+
+    # 全空位表应被拒绝
+    empty_rows = [{'bit': b, 'sym': '', 'desc': ''} for b in range(16)]
+    st, _, _ = req_auth('POST', '/api/bit_tables/STATUS2_BITS', {'rows': empty_rows})
+    assert st == 400, f'全空位表应返回 400，实际 {st}'
+
+    st, _, raw = req_auth('DELETE', '/api/bit_tables/STATUS2_BITS')
+    assert st == 200
+    bt_reset = json.loads(raw)['table']
+    assert bt_reset['customized'] is False
+    assert next(r for r in bt_reset['rows'] if r['bit'] == 12)['sym'] == 'Reserved'
+
+    # 7. 解密原始宽表 CSV 导出及速度校验
+    t0 = time.perf_counter()
+    st, hdrs, raw = req_auth('GET', f'/api/export/{reloaded_sid}')
+    dt = time.perf_counter() - t0
+    assert st == 200
+    assert '_raw.csv' in hdrs.get('content-disposition', '')
+    lines = raw.decode('utf-8').splitlines()
+    assert len(lines) > 3000
+    assert lines[0].lstrip('\ufeff').startswith('Timestamp,')
+    # 原始七列时间分量不应再出现在导出表头
+    _hdr = lines[0].lstrip('\ufeff').split(',')
+    for _k in ('Year', 'Month', 'Day', 'Hour', 'Minute', 'Second', 'Millisecond'):
+        assert _k not in _hdr, f'{_k} 不应出现在导出表头'
+    # 首行数据时间戳应为 YYYY-MM-DD HH:MM:SS.mmm
+    import re as _re
+    assert _re.match(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3},',
+                     lines[1]), lines[1][:60]
+
+    # 7a. 中文文件名上传并导出 CSV 不报 500
+    zh_name = '变桨测试_01.sec'
+    mp_zh = (
+        f'--{boundary}\r\n'
+        f'Content-Disposition: form-data; name="file"; filename="{zh_name}"\r\n'
+        'Content-Type: application/octet-stream\r\n\r\n'
+    ).encode('utf-8') + sec_bytes + f'\r\n--{boundary}--\r\n'.encode('utf-8')
+    st, _, raw_zh = req_auth('POST', '/api/upload', mp_zh, {'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    assert st == 200
+    zh_sid = json.loads(raw_zh)['sessionId']
+    st, hdrs_zh, raw_csv_zh = req_auth('GET', f'/api/export/{zh_sid}')
+    assert st == 200, f'expected 200 for Chinese filename CSV export, got {st}'
+    assert "filename*=UTF-8''" in hdrs_zh.get('content-disposition', '')
+    req_auth('DELETE', f'/api/session/{zh_sid}')
+
+    # 7b. 主动关闭会话并释放内存
+    st, _, raw = req_auth('DELETE', f'/api/session/{reloaded_sid}')
+    assert st == 200 and json.loads(raw)['closed'] is True
+    st_after, _, _ = req_auth('GET', f'/api/session/{reloaded_sid}')
+    assert st_after == 404, f'expected deleted sid {reloaded_sid} to return 404, got {st_after}'
+
+    # 8. 退出登录失效旧 Cookie
+    st, _, _ = req_auth('POST', '/api/logout')
+    assert st == 200
+    st, _, _ = req_auth('GET', '/api/mappings')
+    assert st == 401
+    print(f'[PASS] All Web API regression tests passed! (raw CSV export: {len(lines)} rows in {dt:.2f}s)')
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--url', default='')
+    args = ap.parse_args()
+    srv = None
+    try:
+        base_url = args.url.rstrip('/') if args.url else None
+        if not base_url:
+            base_url, srv = _start_ephemeral_server()
+        run_tests(base_url)
+    finally:
+        if srv is not None:
+            srv.should_exit = True

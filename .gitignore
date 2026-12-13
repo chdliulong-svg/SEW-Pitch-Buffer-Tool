@@ -1,0 +1,65 @@
+# ============================================================
+# 变桨数据分析软件 —— Git 忽略规则
+# ============================================================
+
+# ---------- Python 虚拟环境 ----------
+.venv/
+venv/
+env/
+ENV/
+
+# ---------- Python 编译缓存 ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# ---------- 运行产物（导出 CSV / 上传缓存 / 截图 / 日志） ----------
+output/
+*.log
+
+# ---------- /config 页面保存后生成的用户覆盖配置（本机数据，不入库） ----------
+resources/bit_tables.json
+resources/vendor_faults.json
+
+# ---------- 本机路径与私密配置 ----------
+.python-path
+.env
+
+# ---------- 编辑器 / 系统 ----------
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---------- 工作区代理本地数据（会话记忆，不入库） ----------
+.workbuddy-ai/
+.workbuddy/
+
+# ---------- 打包产物（体积大，由源码重新构建，不入库） ----------
+dist/
+build/
+*.exe
+*.blockmap
+
+# ---------- Electron ----------
+electron/node_modules/
+electron/release*/
+electron/_out_tmp/
+electron/dist/
+
+# ---------- pywebview 运行时配置目录 ----------
+webview_data/
+
+# ---------- 临时调试脚本 ----------
+_shot_*.py
+_check_*.py
+_shot_*.png
+
+
+# ---------- 打包时自动生成的构建信息（含 Git 提交号）----------
+src/_build_info.py

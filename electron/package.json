@@ -1,0 +1,41 @@
+{
+  "name": "spot-electron",
+  "version": "2.5.0",
+  "description": "SPOT — SEW Pitch-buffer Observation Tool（Electron + Python sidecar）",
+  "author": "SEW",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win --x64"
+  },
+  "build": {
+    "appId": "com.sew.spot",
+    "productName": "SPOT",
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "../dist/Electron桌面版"
+    },
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../build/spot-sidecar-dist/spot-sidecar",
+        "to": "sidecar"
+      }
+    ],
+    "win": {
+      "target": [
+        "portable"
+      ],
+      "icon": "../resources/icons/SPOT.ico",
+      "artifactName": "SPOT_V${version}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
+}

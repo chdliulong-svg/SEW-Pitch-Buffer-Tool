@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPOT — SEW Pitch-buffer Observation Tool</title>
+<script>try{var _t=localStorage.getItem('pitch_theme_v1');document.documentElement.dataset.theme=(_t==='dark'||_t==='light')?_t:'light';}catch(e){}</script>
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<link rel="stylesheet" href="/static/app.css?v=20261212ae">
+</head>
+<body>
+
+<!-- 顶部工具栏 -->
+<header class="topbar">
+  <div class="brand">
+    <img class="logo" src="/logo.png" alt="SPOT" width="20" height="20">
+    <span>SPOT</span>
+    <span class="ver-badge" id="appVersion" title="当前软件版本">v2.5.0</span>
+    <span class="ver-badge ver-commit" id="appCommit" title="Git 提交编号"></span>
+    <span class="sub" id="brandSub">SEW Pitch-buffer Observation Tool</span>
+  </div>
+  <div class="pop-anchor file-picker" id="filePicker" hidden>
+    <div class="current-file-group">
+      <button type="button" class="current-file" id="currentFileName" title="点击切换已打开文件">
+        <span class="file-tab-dot ok" id="currentFileDot"></span>
+        <span class="current-file-text" id="currentFileText"></span>
+        <span class="current-file-cnt" id="currentFileCount" hidden></span>
+        <span class="current-file-caret">▾</span>
+      </button>
+      <button type="button" class="current-file-info" id="btnCurrentFileInfo" title="查看当前文件详细信息">ⓘ</button>
+      <button type="button" class="current-file-close" id="btnCloseCurrentFile" title="关闭当前文件">×</button>
+    </div>
+    <div class="pt-popover file-pop" id="fileMenu" hidden></div>
+  </div>
+  <div class="actions">
+    <label class="btn primary" for="fileInput">📂 打开 Buffer</label>
+    <input type="file" id="fileInput" accept=".sec,.csv" multiple hidden>
+    <button class="btn" id="btnExport" disabled>💾 导出 CSV</button>
+    <span class="actions-sep" aria-hidden="true"></span>
+    <div class="map-group">
+      <select class="map-sel" id="selMapping" title="选择通讯协议映射配置文件"></select>
+      <a class="map-edit-btn" href="/config" target="_blank" id="btnConfigEdit" title="编辑协议映射配置">⚙</a>
+    </div>
+    <div class="theme-switch" id="themeSwitch" role="group" aria-label="切换深浅色主题" title="切换深色 / 浅色界面主题">
+      <button type="button" class="theme-opt" id="btnThemeDark" data-theme="dark">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M6 .278a.77.77 0 0 1 .08.858 7.2 7.2 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277q.792-.001 1.533-.16a.79.79 0 0 1 .81.316.73.73 0 0 1-.031.893A8.35 8.35 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.75.75 0 0 1 6 .278"/></svg>
+        <span>深色</span>
+      </button>
+      <button type="button" class="theme-opt active" id="btnThemeLight" data-theme="light">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M8 0a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 0m0 13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 13m8-5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2a.5.5 0 0 1 .5.5M3 8a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2A.5.5 0 0 1 3 8m10.657-5.657a.5.5 0 0 1 0 .707l-1.414 1.415a.5.5 0 1 1-.707-.708l1.414-1.414a.5.5 0 0 1 .707 0m-9.193 9.193a.5.5 0 0 1 0 .707L3.05 13.657a.5.5 0 0 1-.707-.707l1.414-1.414a.5.5 0 0 1 .707 0m9.193 2.121a.5.5 0 0 1-.707 0l-1.414-1.414a.5.5 0 0 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .707M4.464 4.465a.5.5 0 0 1-.707 0L2.343 3.05a.5.5 0 1 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .708"/></svg>
+        <span>浅色</span>
+      </button>
+    </div>
+    <button type="button" class="btn" id="btnLogout" title="退出当前登录会话">🔒 退出</button>
+  </div>
+</header>
+
+<!-- 主体三栏 -->
+<main class="layout" id="mainLayout">
+
+  <!-- 左：信号树 -->
+  <aside class="panel left" id="leftPanel">
+    <div class="panel-head">
+      <input id="filter" type="text" placeholder="过滤：变量名 / 中文名 / 故障码…">
+      <div class="tree-pills" id="treePills">
+        <button type="button" class="pill active" data-cat="all">全部</button>
+        <button type="button" class="pill" data-cat="fired">❗已触发</button>
+        <button type="button" class="pill" data-cat="changed" title="仅显示记录期内发生过变化的信号/bit">有变化</button>
+        <button type="button" class="pill" data-cat="analog">模拟量</button>
+        <button type="button" class="pill" data-cat="discrete">状态·故障</button>
+        <button type="button" class="pill" data-cat="vortex" title="筛选抗涡激相关的控制指令与状态信号">抗涡激</button>
+        <button type="button" class="pill" data-cat="typhoon" title="筛选抗大风(台风)相关的控制指令与状态信号">抗大风</button>
+        <button type="button" class="pill" data-cat="plotted">已绘</button>
+      </div>
+    </div>
+    <div class="tree-wrap" id="tree">
+      <div class="empty">尚未加载数据</div>
+    </div>
+    <div class="panel-foot">
+      <button class="btn tiny" id="btnPlotPos">三轴位置</button>
+      <button class="btn tiny" id="btnPlotSpd">三轴速度</button>
+      <button class="btn tiny" id="btnPlotCur">三轴电流</button>
+      <button class="btn tiny" id="btnPlotBus">三轴母线电压</button>
+      <button class="btn tiny" id="btnPlotVer" title="三轴变桨程序版本号同图对比（gsPitchVersion / 2 / 3）">三轴版本号</button>
+      <button class="btn tiny" id="btnPlotType" title="三轴机型代号同图对比（AI_Pitch_Pit{1,2,3}TypeCode）">三轴机型代号</button>
+      <div class="pop-anchor">
+        <button class="btn tiny" id="btnCompare" title="对当前选中信号画三轴同图对比；未选中时可选择预设">三轴对比</button>
+        <div class="pt-popover compare-pop" id="compareMenu" hidden>
+          <div class="pop-title">未选中特定信号，请选择对比项：</div>
+          <button type="button" class="pop-item" data-cmp="pos">三轴编码器位置 (°)</button>
+          <button type="button" class="pop-item" data-cmp="speed">三轴实际速度 (°/s)</button>
+          <button type="button" class="pop-item" data-cmp="cur">三轴驱动电流 (A)</button>
+          <button type="button" class="pop-item" data-cmp="all">三轴位置 + 速度 + 电流 (9条)</button>
+        </div>
+      </div>
+      <label class="chk" title="勾选：双击信号叠画到当前子图；取消：双击新建绘图页"><input type="checkbox" id="chkAppend" checked><span id="lblAppend">双击追加</span></label>
+    </div>
+  </aside>
+
+  <!-- 左右分隔条：可拖拽调整左侧信号树宽度 + 一键关闭/展开按钮 -->
+  <div class="left-splitter" id="leftSplitter" title="左右拖动调整左侧信号树宽度">
+    <button type="button" class="left-toggle-btn" id="btnToggleLeft" title="关闭左侧信号树" aria-label="关闭/展开左侧信号树">‹</button>
+  </div>
+
+  <!-- 右：上=总览/事件，下=绘图 -->
+  <section class="right">
+
+    <div class="tabs" id="tabBar">
+      <button class="tab-toggle" id="btnTabToggle" title="显示/隐藏上方信息面板">▸</button>
+      <button class="tab active" data-tab="events">事件时间线</button>
+      <button class="tab" id="tabBtnCompare" data-tab="compare">三轴一致性</button>
+      <button class="tab" id="tabBtnComm" data-tab="comm">三轴通讯质量</button>
+      <button class="tab" id="tabBtnFaults" data-tab="faults">驱动器故障</button>
+      <button class="tab" data-tab="stats">曲线统计</button>
+      <div class="tab-spacer"></div>
+      <label class="chk stats-win-chk" title="勾选后仅计算当前可见 X 轴窗口内的统计值"><input type="checkbox" id="chkStatsWindow">仅统计当前窗口</label>
+      <span class="cursor-time" id="cursorTime">—</span>
+    </div>
+
+    <div class="tab-body" id="tabBody" hidden>
+      <!-- 事件 -->
+      <div class="tab-pane active" id="pane-events">
+        <div class="ev-tools">
+          <div class="ev-pills" id="evKindPills">
+            <button type="button" class="pill active" data-kind="all">全部</button>
+            <button type="button" class="pill" data-kind="fault">故障</button>
+            <button type="button" class="pill" data-kind="mode">模式</button>
+            <button type="button" class="pill" data-kind="state">状态量</button>
+            <button type="button" class="pill" data-kind="ctrl">控制字</button>
+            <button type="button" class="pill" data-kind="safety" title="筛选安全链相关事件">安全链</button>
+            <button type="button" class="pill" data-kind="lub" title="筛选润滑系统相关事件">润滑</button>
+          </div>
+          <select id="evAxisSel" class="mini-select" title="按轴过滤事件">
+            <option value="all">全部轴</option>
+            <option value="1">轴1</option>
+            <option value="2">轴2</option>
+            <option value="3">轴3</option>
+            <option value="0">主控</option>
+          </select>
+          <input id="evFilter" class="ev-filter" type="text" placeholder="搜索状态/信号/描述…">
+          <span class="ev-count" id="evCount">0 条</span>
+          <div class="ev-view-sw" id="evViewSwitch" title="切换事件时间线显示方式">
+            <button type="button" class="pill active" data-evview="timeline">图形</button>
+            <button type="button" class="pill" data-evview="table">列表</button>
+            <button type="button" class="pill" data-evview="split">分屏</button>
+          </div>
+        </div>
+        <div class="ev-tl-box" id="evTimelineBox">
+          <div class="ev-tl-bar">
+            <div class="ev-tl-legend">
+              <span class="ev-tl-lg"><i class="dot fault"></i>故障</span>
+              <span class="ev-tl-lg"><i class="dot mode"></i>模式</span>
+              <span class="ev-tl-lg"><i class="dot state"></i>状态</span>
+              <span class="ev-tl-lg"><i class="dot ctrl"></i>控制字</span>
+              <span class="ev-tl-lg"><i class="dot win"></i>波形窗</span>
+            </div>
+            <div class="ev-tl-detail" id="evTlDetail">悬停或点击泳道节点/色块查看详情并定位波形（滚轮缩放 · 拖拽平移）</div>
+            <div class="ev-tl-acts">
+              <button type="button" class="btn tiny" id="btnEvTlZoomIn" title="放大时间线">＋</button>
+              <button type="button" class="btn tiny" id="btnEvTlZoomOut" title="缩小时间线">－</button>
+              <button type="button" class="btn tiny" id="btnEvTlSync" title="将时间线对齐到下方波形图当前可见窗口">对齐波形</button>
+              <button type="button" class="btn tiny" id="btnEvTlReset" title="恢复时间线全量范围">全量</button>
+            </div>
+          </div>
+          <div class="ev-tl-canvas" id="evTlCanvas">
+            <svg class="ev-tl-svg" id="evTlSvg" aria-label="图形事件时间线"></svg>
+          </div>
+        </div>
+        <div class="ev-wrap" id="evTableWrap" hidden>
+          <table class="ev-table" id="evTable">
+            <thead>
+              <tr><th>开始时间</th><th>结束时间</th><th>轴</th><th>类型</th><th>信号/代码</th><th>状态变化描述</th></tr>
+            </thead>
+            <tbody><tr><td colspan="6" style="text-align:center;color:#55606b">尚未加载数据，打开 .sec / .csv 文件后显示全部状态量与控制字变化</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 三轴一致性 -->
+      <div class="tab-pane" id="pane-compare">
+        <div class="comm-summary" id="compareSummary">
+          <span class="comm-badge" id="compareOverallBadge">—</span>
+          <span class="comm-text" id="compareOverallText">尚未加载数据，打开 .sec / .csv 文件后自动检查三轴变桨版本号、机型代号一致性</span>
+          <span class="comm-note">点击下方不一致条目可绘出三轴曲线对比并标出发生时刻</span>
+        </div>
+        <div class="ev-wrap">
+          <table class="ev-table" id="compareTable">
+            <thead>
+              <tr><th>开始时间</th><th>结束时间</th><th>检查项</th><th>三轴不一致详情</th></tr>
+            </thead>
+            <tbody><tr><td colspan="4" style="text-align:center;color:#55606b">尚未加载数据，打开 .sec / .csv 文件后自动检查三轴变桨版本号、机型代号一致性</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 三轴通讯质量自动分析 -->
+      <div class="tab-pane" id="pane-comm">
+        <div class="comm-summary" id="commSummary">
+          <span class="comm-badge" id="commOverallBadge">—</span>
+          <span class="comm-text" id="commOverallText">尚未加载数据，打开 .sec / .csv 文件后自动分析三轴心跳与通讯质量</span>
+          <span class="comm-note" title="仅分析 20ms 高频采样区段（步长≤45ms）内的心跳与 CANopen 通讯，100ms/1s 等低频区段忽略不分析">主信号: Pitch_StatWord.bit7_Heartbeat · 仅分析 20ms 采样区段</span>
+        </div>
+        <div class="ev-wrap comm-wrap">
+          <table class="ev-table" id="commAxesTable">
+            <thead>
+              <tr><th>轴</th><th>评级</th><th>在线率</th><th>bit7心跳翻转</th><th>控制字1心跳</th><th>20ms段中位间隔</th><th>20ms段最大间隔</th><th>确认中断</th><th>中断时长</th><th>CANopen异常</th><th>操作</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <table class="ev-table" id="commIncTable" style="margin-top:6px;" hidden>
+            <thead>
+              <tr><th>开始时间</th><th>结束时间</th><th>轴</th><th>类型</th><th>持续时长</th><th>详情说明</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 驱动器故障分析 -->
+      <div class="tab-pane" id="pane-faults">
+        <div class="comm-summary" id="faultsDiagBar">
+          <span class="comm-badge" id="faultsOverallBadge">—</span>
+          <span class="comm-text" id="faultsOverallText">尚未加载数据，打开 .sec / .csv 文件后自动分析三轴驱动器总故障位(STAT_ErrorActiv)与具体故障码</span>
+          <select id="selFaultVendor" class="mini-select" title="选择驱动器故障字解析协议（默认自动识别）">
+            <option value="">自动识别供应商</option>
+          </select>
+          <span class="comm-note">L段=bit0-15 / H段=bit16-29 · 点击故障项可直接联动看波形</span>
+        </div>
+        <div class="fa-wrap" id="faultsCardsGrid">
+          <div class="fa-empty">尚未加载数据</div>
+        </div>
+      </div>
+
+      <!-- 曲线统计（始终保持最后一个 tab） -->
+      <div class="tab-pane" id="pane-stats">
+        <div class="stats-body" id="statsBody">
+          <table class="stats-table" id="statsTable">
+            <thead><tr><th>信号</th><th>单位</th><th>Y轴</th><th>实时值</th><th>游标A</th><th>游标B</th><th>ΔX</th><th>ΔY</th><th>ΔY/ΔX</th><th>均值</th><th>最大</th><th>最小</th><th>标准差</th><th>RMS</th><th>点数</th><th>操作</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 绘图区 -->
+    <div class="plot-area">
+      <div class="pagebar" id="pageBar">
+        <button class="page-btn active" data-page="0">Page1</button>
+        <button class="page-add" id="btnNewPage">+ 新建页</button>
+        <span class="pt-sep"></span>
+        <span class="sub-tabs" id="subTabs"></span>
+        <button class="btn tiny" id="btnAddSubplot" title="在下方增加一个共享时间轴的子绘图">＋ 下方子图</button>
+        <button class="btn tiny sub-exit-btn" id="btnExitSubFocus" hidden title="退出当前子图全屏，恢复显示全部子图 (快捷键 Esc)">⤢ 退出全屏</button>
+        <div class="pagebar-spacer"></div>
+        <div class="pop-anchor">
+          <button class="btn tiny" id="btnTpl" title="保存或套用常用多页分析视图模板">📑 模板 ▾</button>
+          <div class="pt-popover tpl-pop" id="tplMenu" hidden></div>
+        </div>
+        <span class="curve-count" id="curveCount">0 条曲线</span>
+        <label class="chk" title="开启后，切换页面或新建页面时共享同一 X 轴时间窗口"><input type="checkbox" id="chkSyncX" checked>🔗 同步X轴</label>
+        <button class="btn tiny danger" id="btnClear" title="清空当前页全部曲线">清空</button>
+      </div>
+      <!-- 常用绘图工具栏（精简高频项，显示参数收进弹出层） -->
+      <div class="plot-tools" id="plotTools">
+        <span class="pt-group" title="鼠标左键拖拽交互模式">
+          <button class="pt-btn active" id="btnModePan" title="左键拖动画布 · 右键上下拖缩放Y轴 · 滚轮缩时间 · Shift+拖拽框选 · 双击复位 (快捷键 P)">✋ 拖动</button>
+          <button class="pt-btn" id="btnModeZoom" title="鼠标左键框选放大 (快捷键 Z)">🔍 框选</button>
+        </span>
+        <span class="pt-group" title="缩放与视图历史">
+          <button class="pt-btn" id="btnZoomIn" title="时间轴放大 2 倍 (快捷键 +)">＋</button>
+          <button class="pt-btn" id="btnZoomOut" title="时间轴缩小 2 倍 (快捷键 -)">－</button>
+          <button class="pt-btn" id="btnZoomBack" title="回到上一个缩放视图 (Alt+←)" disabled>←</button>
+          <button class="pt-btn" id="btnZoomFwd" title="前进到下一个缩放视图 (Alt+→)" disabled>→</button>
+        </span>
+        <span class="pt-group trig-group">
+          <button class="pt-btn" id="btnZoomTrigger" title="一键缩放到故障触发点前后 (快捷键 T)">🎯 触发点</button>
+          <select id="trigSpan" class="mini-select trig-sel" title="触发点聚焦半宽">
+            <option value="0.5">±0.5s</option>
+            <option value="1">±1s</option>
+            <option value="2">±2s</option>
+            <option value="5">±5s</option>
+            <option value="10" selected>±10s</option>
+            <option value="30">±30s</option>
+          </select>
+        </span>
+        <label class="chk" title="Y 轴随 X 范围自动贴合当前可见数据"><input type="checkbox" id="chkAutoY" checked>自动Y</label>
+        <label class="chk" title="按信号单位/类型自动分配多个独立 Y 轴"><input type="checkbox" id="chkMultiY">多Y轴</label>
+        <button class="btn tiny" id="btnFit" title="恢复 X/Y 全量范围 (快捷键 R / 双击画布)">⌂ 复位</button>
+        <span class="win-span" id="winSpan" title="当前可见时间窗">—</span>
+        <span class="pt-sep"></span>
+        <button class="pt-btn" id="btnMeasureAB" title="开启 A/B 双游标测差值：点击画布依次放置光标 A 与 B，查看 Δt / Δy (快捷键 M)">📏 双游标</button>
+        <button class="btn tiny" id="btnClearAB" hidden title="清除 A/B 双游标">清游标</button>
+        <div class="pop-anchor">
+          <button class="btn tiny" id="btnDisplayMenu" title="竖线读数、数据标签、网格、图例、显示点、归一化、线宽等显示设置">⚙ 显示设置 ▾</button>
+          <div class="pt-popover display-pop" id="displayMenu" hidden>
+            <label class="chk" title="鼠标悬停时显示细竖线"><input type="checkbox" id="chkCrosshair" checked>竖线读数</label>
+            <label class="chk" title="鼠标悬停时显示各曲线在该时刻的数值标签"><input type="checkbox" id="chkProbe" checked>数据标签</label>
+            <label class="chk" title="显示/隐藏坐标网格线"><input type="checkbox" id="chkGrid" checked>坐标网格</label>
+            <label class="chk" title="显示/隐藏图例"><input type="checkbox" id="chkLegend" checked>显示图例</label>
+            <label class="chk" title="在故障触发点位置绘制竖直参考线"><input type="checkbox" id="chkTrigger" checked>触发参考线</label>
+            <label class="chk" title="在各数据点显示标记"><input type="checkbox" id="chkPoints">显示数据点</label>
+            <label class="chk" title="各曲线按 0~100% 归一化叠加对比（悬停仍显示原始值）"><input type="checkbox" id="chkNorm">0~100% 归一化</label>
+            <div class="pop-row">
+              <span class="pt-label">曲线线宽</span>
+              <select id="selWidth" class="mini-select" title="曲线线宽">
+                <option value="1">1px</option>
+                <option value="1.5" selected>1.5px</option>
+                <option value="2">2px</option>
+                <option value="3">3px</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="pagebar-spacer"></div>
+        <button class="btn tiny" id="btnPng" title="把当前图形保存为高清 PNG">📷 导出图片</button>
+      </div>
+      <div class="ab-bar" id="abBar" hidden></div>
+      <div class="plot-host" id="plotHost">
+        <div class="empty" id="emptyGuide">
+          <div class="empty-card">
+            <div class="empty-icon">📈</div>
+            <div class="empty-title">暂无波形数据</div>
+            <div class="empty-desc">拖入 <code>.sec</code> Buffer 或 <code>.csv</code> 解密宽表到此处，或点击下方按钮打开文件；已有数据时双击左侧信号即可作图。</div>
+            <div class="empty-actions">
+              <label class="btn primary" for="fileInput" id="btnEmptyOpen">📂 选择 .sec / .csv 文件</label>
+            </div>
+          </div>
+        </div>
+        <div class="probe" id="probe" hidden></div>
+      </div>
+    </div>
+
+  </section>
+</main>
+
+<!-- 绘图区右键菜单 -->
+<div class="ctx-menu" id="ctxMenu" hidden></div>
+
+<!-- 事件时间线聚簇悬停详情浮窗 -->
+<div class="ev-tl-pop" id="evTlPop" hidden></div>
+
+<!-- 加载遮罩 -->
+<div class="overlay" id="overlay" hidden>
+  <div class="spinner"></div>
+  <div class="overlay-text" id="overlayText">正在解析…</div>
+</div>
+
+<!-- 拖放提示层：仅在拖入文件时显示 -->
+<div class="dropzone" id="dropzone">
+  <div class="dropzone-inner">
+    <div class="dropzone-icon">📂</div>
+    <div class="dropzone-title">松开以打开 Buffer 文件</div>
+    <div class="dropzone-hint">支持 .sec Buffer / .csv 解密宽表</div>
+  </div>
+</div>
+
+<!-- 文件信息弹窗 -->
+<div class="info-modal-mask" id="fileInfoModal" hidden>
+  <div class="info-modal" role="dialog" aria-modal="true" aria-labelledby="fileInfoTitle">
+    <div class="info-modal-head">
+      <span class="info-modal-title" id="fileInfoTitle">📄 文件信息</span>
+      <button type="button" class="btn tiny" id="btnCloseFileInfo" title="关闭 (Esc)">✕ 关闭</button>
+    </div>
+    <div class="info-modal-body" id="fileInfoBody">—</div>
+  </div>
+</div>
+
+<!-- 提示 -->
+<div class="toast" id="toast" hidden></div>
+
+<script src="/static/vendor/plotly.min.js"></script>
+<script src="/static/js/core.js"></script>
+<script src="/static/js/tree.js"></script>
+<script src="/static/js/plot.js"></script>
+<script src="/static/js/tabs.js"></script>
+<script src="/static/js/init.js"></script>
+</body>
+</html>

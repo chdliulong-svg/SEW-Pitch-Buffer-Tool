@@ -1,0 +1,26 @@
+# ============================================================
+# 换行与二进制文件约定
+# ============================================================
+# 默认：文本自动识别，仓库内统一存 LF，检出时按平台转换
+* text=auto
+
+# Windows 批处理必须保持 CRLF，否则 cmd 可能解析异常
+*.bat  text eol=crlf
+
+# 源码与文档统一 LF，避免跨平台 diff 噪声
+*.py   text eol=lf
+*.js   text eol=lf
+*.css  text eol=lf
+*.html text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+*.txt  text eol=lf
+
+# 二进制资源：不做任何换行/合并处理
+*.sec   binary
+*.docx  binary
+*.eds   binary
+*.png   binary
+*.jpg   binary
+*.ico   binary
+*.zip   binary
