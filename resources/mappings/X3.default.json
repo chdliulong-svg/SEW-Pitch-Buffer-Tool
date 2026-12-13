@@ -1,0 +1,1050 @@
+{
+  "name": "X3",
+  "description": "X3 机型 CANopen 通讯协议（FDJL-JS-056-V2 + SEPE_DriverG2）与 Buffer(.sec) 通道映射配置文件",
+  "protocol": "FDJL-JS-056-V2",
+  "groups": [
+    {
+      "id": "setpoint",
+      "label": "给定值",
+      "scope": "axis"
+    },
+    {
+      "id": "ctrl",
+      "label": "控制字",
+      "scope": "axis"
+    },
+    {
+      "id": "analog",
+      "label": "模拟量(主控已解析)",
+      "scope": "axis"
+    },
+    {
+      "id": "temp",
+      "label": "温度",
+      "scope": "axis"
+    },
+    {
+      "id": "imu",
+      "label": "IMU",
+      "scope": "axis"
+    },
+    {
+      "id": "state",
+      "label": "状态",
+      "scope": "axis"
+    },
+    {
+      "id": "fault",
+      "label": "驱动器故障",
+      "scope": "axis"
+    },
+    {
+      "id": "device",
+      "label": "设备信息",
+      "scope": "axis"
+    },
+    {
+      "id": "other",
+      "label": "其他(非协议)",
+      "scope": "both"
+    }
+  ],
+  "pdo_mappings": {
+    "RPDO1": {
+      "cob_id": "$NODEID+0x200",
+      "direction": "master_to_pitch",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "0~1",
+          "index": "0x6100",
+          "param": "MC_Target_Position",
+          "type": "INT16",
+          "unit": "°",
+          "scale": 0.01,
+          "channels": [
+            "PitBladePosSetVal[0]",
+            "PitBladePosSetVal[1]",
+            "PitBladePosSetVal[2]"
+          ],
+          "note": "变桨目标位置给定（协议 0.01°，buffer 为未缩放原值，解码时乘 0.01）"
+        },
+        {
+          "word": 2,
+          "bytes": "2~3",
+          "index": "0x6101",
+          "param": "RefSpeed",
+          "type": "INT16",
+          "unit": "°/s",
+          "scale": 0.01,
+          "channels": [
+            "PitBladeSpeedSetVal[0]",
+            "PitBladeSpeedSetVal[1]",
+            "PitBladeSpeedSetVal[2]"
+          ],
+          "note": "变桨速度给定（协议 0.01°/s，buffer 为未缩放原值，解码时乘 0.01）"
+        },
+        {
+          "word": 3,
+          "bytes": "4~5",
+          "index": "0x6103",
+          "param": "RefAcc",
+          "type": "INT16",
+          "unit": "°/s²",
+          "scale": 0.01,
+          "channels": [
+            "PitBladeAccSetVal[0]",
+            "PitBladeAccSetVal[1]",
+            "PitBladeAccSetVal[2]"
+          ],
+          "note": "变桨加速度给定（协议 0.01°/s²，buffer 为未缩放原值，解码时乘 0.01）"
+        },
+        {
+          "word": 4,
+          "bytes": "6~7",
+          "index": "0x6104",
+          "param": "RefEncValue",
+          "type": "INT16",
+          "unit": "°",
+          "scale": 0.01,
+          "channels": [],
+          "note": "变桨编码器校正设定值（预留）"
+        }
+      ]
+    },
+    "RPDO2": {
+      "cob_id": "$NODEID+0x300",
+      "direction": "master_to_pitch",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "8~9",
+          "index": "0x6105",
+          "param": "Year_Calibration",
+          "type": "INT16",
+          "channels": [],
+          "note": "年对时"
+        },
+        {
+          "word": 2,
+          "bytes": "10~11",
+          "index": "0x6106",
+          "param": "Month_Calibration",
+          "type": "INT16",
+          "channels": [],
+          "note": "月对时"
+        },
+        {
+          "word": 3,
+          "bytes": "12~13",
+          "index": "0x6107",
+          "param": "Day_Calibration",
+          "type": "INT16",
+          "channels": [],
+          "note": "日对时"
+        },
+        {
+          "word": 4,
+          "bytes": "14~15",
+          "index": "0x6407",
+          "param": "Reserve",
+          "type": "INT16",
+          "channels": [],
+          "note": "保留"
+        }
+      ]
+    },
+    "RPDO3": {
+      "cob_id": "$NODEID+0x400",
+      "direction": "master_to_pitch",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "16~17",
+          "index": "0x6108",
+          "param": "PitContWord1",
+          "type": "UINT16",
+          "bit_table": "CTRLWORD1_BITS",
+          "channels": [
+            "gPitchPitCtrlWord1[0]",
+            "gPitchPitCtrlWord1[1]",
+            "gPitchPitCtrlWord1[2]"
+          ],
+          "note": "变桨控制字1（分轴通道；与主控 gPitchCtrlWord1 无关）"
+        },
+        {
+          "word": 2,
+          "bytes": "18~19",
+          "index": "0x6109",
+          "param": "PitContWord2",
+          "type": "UINT16",
+          "bit_table": "CTRLWORD2_BITS",
+          "channels": [
+            "gPitchCtrlWord2"
+          ],
+          "note": "变桨控制字2"
+        },
+        {
+          "word": 3,
+          "bytes": "20~21",
+          "index": "0x6119",
+          "param": "PitPos_Another1",
+          "type": "INT16",
+          "unit": "°",
+          "channels": [],
+          "note": "变桨反馈角度1（传给本轴的另一轴角度）"
+        },
+        {
+          "word": 4,
+          "bytes": "22~23",
+          "index": "0x611A",
+          "param": "PitPos_Another2",
+          "type": "INT16",
+          "unit": "°",
+          "channels": [],
+          "note": "变桨反馈角度2（传给本轴的另一轴角度）"
+        }
+      ]
+    },
+    "RPDO4": {
+      "cob_id": "$NODEID+0x500",
+      "direction": "master_to_pitch",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "24~25",
+          "index": "0x6403",
+          "param": "PitContWord3",
+          "type": "UINT16",
+          "bit_table": "CTRLWORD3_BITS",
+          "channels": [
+            "gPitchPitCtrlWord3[0]",
+            "gPitchPitCtrlWord3[1]",
+            "gPitchPitCtrlWord3[2]"
+          ],
+          "note": "变桨控制字3"
+        },
+        {
+          "word": 2,
+          "bytes": "26~27",
+          "index": "0x6404",
+          "param": "ReserveWord1",
+          "type": "INT16",
+          "channels": [],
+          "note": "预留变量1"
+        },
+        {
+          "word": 3,
+          "bytes": "28~29",
+          "index": "0x6405",
+          "param": "ReserveWord2",
+          "type": "INT16",
+          "channels": [],
+          "note": "预留变量2"
+        },
+        {
+          "word": 4,
+          "bytes": "30~31",
+          "index": "0x6406",
+          "param": "ReserveWord3",
+          "type": "INT16",
+          "channels": [],
+          "note": "预留变量3"
+        }
+      ]
+    },
+    "TPDO1": {
+      "cob_id": "$NODEID+0x180",
+      "direction": "pitch_to_master",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "0~1",
+          "index": "0x610A",
+          "param": "ActPosition",
+          "type": "INT16",
+          "unit": "°",
+          "channels": [
+            "gPitPosEnc1[0]",
+            "gPitPosEnc1[1]",
+            "gPitPosEnc1[2]"
+          ],
+          "note": "电机编码器位置（协议 0.01°，主控已除 100）"
+        },
+        {
+          "word": 2,
+          "bytes": "2~3",
+          "index": "0x610B",
+          "param": "PitchVersion",
+          "type": "INT16",
+          "channels": [
+            "gsPitchVersion",
+            "gsPitchVersion2",
+            "gsPitchVersion3"
+          ],
+          "note": "变桨软件版本号（与 gPitchProgVersion 无关）"
+        },
+        {
+          "word": 3,
+          "bytes": "4~5",
+          "index": "0x610C",
+          "param": "ActSpeed",
+          "type": "INT16",
+          "unit": "°/s",
+          "channels": [
+            "gPitSpeed[0]",
+            "gPitSpeed[1]",
+            "gPitSpeed[2]"
+          ],
+          "note": "变桨实际速度（协议 0.01°/s，主控已除 100）"
+        },
+        {
+          "word": 4,
+          "bytes": "6~7",
+          "index": "0x610D",
+          "param": "ActCurrent",
+          "type": "INT16",
+          "unit": "A",
+          "channels": [
+            "gPitDrvCurrentInv[0]",
+            "gPitDrvCurrentInv[1]",
+            "gPitDrvCurrentInv[2]"
+          ],
+          "note": "变桨驱动电流（协议 0.1A，主控已除 10）"
+        }
+      ]
+    },
+    "TPDO2": {
+      "cob_id": "$NODEID+0x280",
+      "direction": "pitch_to_master",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "8~9",
+          "index": "0x610E",
+          "param": "BattVolt",
+          "type": "INT16",
+          "unit": "V",
+          "channels": [
+            "gPitAxisBattVolt[0]",
+            "gPitAxisBattVolt[1]",
+            "gPitAxisBattVolt[2]"
+          ],
+          "note": "后备电源电压"
+        },
+        {
+          "word": 2,
+          "bytes": "10~11",
+          "index": "0x610F",
+          "param": "Temp",
+          "type": "INT16",
+          "unit": "℃",
+          "multiplexed": {
+            "100": [
+              "grPitGravitySensorTemp[0]",
+              "grPitGravitySensorTemp[1]",
+              "grPitGravitySensorTemp[2]"
+            ],
+            "111": [
+              "AI_Pitch_Pit1TypeCode",
+              "AI_Pitch_Pit2TypeCode",
+              "AI_Pitch_Pit3TypeCode"
+            ],
+            "000": [
+              "gPitBattBoxTemp[0]",
+              "gPitBattBoxTemp[1]",
+              "gPitBattBoxTemp[2]"
+            ],
+            "001": [
+              "gPitAxisBoxTemp[0]",
+              "gPitAxisBoxTemp[1]",
+              "gPitAxisBoxTemp[2]"
+            ],
+            "010": [
+              "gPitMotorTemp[0]",
+              "gPitMotorTemp[1]",
+              "gPitMotorTemp[2]"
+            ],
+            "011": [
+              "gPitHubTemp"
+            ]
+          },
+          "note": "Bit15~13 分时复用：电容柜/轴柜/电机/轮毂(仅轴2)/重力传感器温度及机型代号"
+        },
+        {
+          "word": 3,
+          "bytes": "12~13",
+          "index": "0x6110",
+          "param": "Pitch_StatWord",
+          "type": "UINT16",
+          "bit_table": "STATWORD_BITS",
+          "channels": [
+            "guPit_StatWord[0]",
+            "guPit_StatWord[1]",
+            "guPit_StatWord[2]"
+          ],
+          "note": "变桨状态字（F374 上 gPitch_StatWord 恒为 0；F325b2 上相反，本通道全 0 而 gPitch_StatWord 有数据）"
+        },
+        {
+          "word": 4,
+          "bytes": "14~15",
+          "index": "0x6111",
+          "param": "PitchStatus1",
+          "type": "UINT16",
+          "bit_table": "STATUS1_BITS",
+          "channels": [
+            "gPitch1Status1",
+            "gPitch2Status1",
+            "gPitch3Status1"
+          ],
+          "note": "协议表13：16位状态字，逐位解析；buffer 通道名为 gPitch{n}Status1（实测 F374 0x0~0x3、F325b2 0x8001~0x8003）"
+        }
+      ]
+    },
+    "TPDO3": {
+      "cob_id": "$NODEID+0x380",
+      "direction": "pitch_to_master",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "16~17",
+          "index": "0x6112",
+          "param": "PitchStatus2",
+          "type": "UINT16",
+          "bit_table": "STATUS2_BITS",
+          "channels": [
+            "gPitch1Status2",
+            "gPitch2Status2",
+            "gPitch3Status2"
+          ],
+          "note": "变桨状态字2"
+        },
+        {
+          "word": "2~3",
+          "bytes": "18~21",
+          "index": "0x6113",
+          "param": "P_FU1_Error",
+          "type": "UINT32",
+          "channels": [
+            {
+              "axis": 1,
+              "low": "gDriverErrWord1_L",
+              "high": "gDriverErrWord1_H"
+            },
+            {
+              "axis": 2,
+              "low": "gDriverErrWord2_L",
+              "high": "gDriverErrWord2_H"
+            },
+            {
+              "axis": 3,
+              "low": "gDriverErrWord3_L",
+              "high": "gDriverErrWord3_H"
+            }
+          ],
+          "note": "32位驱动器故障字（2.5代循环上传，由 _L/_H 组合）"
+        },
+        {
+          "word": 4,
+          "bytes": "22~23",
+          "index": "0x611B",
+          "param": "BBM_Current",
+          "type": "INT16",
+          "unit": "A",
+          "channels": [
+            "grPitLockMotorCurrent[0]",
+            "grPitLockMotorCurrent[1]",
+            "grPitLockMotorCurrent[2]"
+          ],
+          "note": "叶片电动锁电机电流（协议 0.1A，主控已除 10）"
+        }
+      ]
+    },
+    "TPDO4": {
+      "cob_id": "$NODEID+0x480",
+      "direction": "pitch_to_master",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "24~25",
+          "index": "0x6115",
+          "param": "PitchStatus3",
+          "type": "UINT16",
+          "bit_table": "STATUS3_BITS",
+          "channels": [
+            "gPitch1Status3",
+            "gPitch2Status3",
+            "gPitch3Status3"
+          ],
+          "note": "变桨状态字3"
+        },
+        {
+          "word": 2,
+          "bytes": "26~27",
+          "index": "0x6116",
+          "param": "DCBus",
+          "type": "UINT16",
+          "unit": "V",
+          "channels": [
+            "gPitch1DCBusVoltage",
+            "gPitch2DCBusVoltage",
+            "gPitch3DCBusVoltage"
+          ],
+          "note": "驱动器母线电压"
+        },
+        {
+          "word": 3,
+          "bytes": "28~29",
+          "index": "0x6117",
+          "param": "SwitchDeviceState",
+          "type": "UINT16",
+          "channels": [
+            "guPitSwitchDeviceState[0]",
+            "guPitSwitchDeviceState[1]",
+            "guPitSwitchDeviceState[2]"
+          ],
+          "note": "开关设备状态"
+        },
+        {
+          "word": 4,
+          "bytes": "30~31",
+          "index": "0x6118",
+          "param": "BattCap",
+          "type": "UINT16",
+          "unit": "%",
+          "channels": [
+            "gAxis1BattCap",
+            "gAxis2BattCap",
+            "gAxis3BattCap"
+          ],
+          "note": "后备电源容量"
+        }
+      ]
+    },
+    "TPDO5": {
+      "cob_id": "$NODEID+0x490",
+      "direction": "pitch_to_master",
+      "words": [
+        {
+          "word": 1,
+          "bytes": "32~33",
+          "index": "0x611C",
+          "param": "AccelerationXandY_IMU",
+          "type": "INT16",
+          "unit": "g",
+          "channels": [
+            "grPitAccelerationX_MPU[0]",
+            "grPitAccelerationX_MPU[1]",
+            "grPitAccelerationX_MPU[2]",
+            "grPitAccelerationY_MPU[0]",
+            "grPitAccelerationY_MPU[1]",
+            "grPitAccelerationY_MPU[2]"
+          ],
+          "note": "X/Y轴加速度值（主控已还原）"
+        },
+        {
+          "word": 2,
+          "bytes": "34~35",
+          "index": "0x611D",
+          "param": "AccelerationZ_IMU",
+          "type": "INT16",
+          "unit": "g",
+          "channels": [
+            "grPitAccelerationZ_MPU[0]",
+            "grPitAccelerationZ_MPU[1]",
+            "grPitAccelerationZ_MPU[2]"
+          ],
+          "note": "Z轴加速度值（主控已还原）"
+        },
+        {
+          "word": 3,
+          "bytes": "36~37",
+          "index": "0x611E",
+          "param": "XandZ_angularVelocity_Gyro",
+          "type": "INT16",
+          "unit": "°/s",
+          "channels": [],
+          "note": "陀螺仪X轴和Z轴角速度"
+        },
+        {
+          "word": 4,
+          "bytes": "38~39",
+          "index": "0x611F",
+          "param": "Y_angularVelocity_Gyro",
+          "type": "INT16",
+          "unit": "°/s",
+          "channels": [],
+          "note": "陀螺仪Y轴角速度"
+        }
+      ]
+    }
+  },
+  "axis_signals": [
+    {
+      "key_template": "gPitPosEnc1[{ai}]",
+      "label": "编码器位置",
+      "unit": "°",
+      "group": "analog",
+      "source": "parsed"
+    },
+    {
+      "key_template": "gPitSpeed[{ai}]",
+      "label": "变桨实际速度",
+      "unit": "°/s",
+      "group": "analog",
+      "source": "parsed"
+    },
+    {
+      "key_template": "gPitDrvCurrentInv[{ai}]",
+      "label": "变桨驱动电流",
+      "unit": "A",
+      "group": "analog",
+      "source": "parsed"
+    },
+    {
+      "key_template": "gPitch{axis}DCBusVoltage",
+      "label": "驱动器母线电压",
+      "unit": "V",
+      "group": "analog",
+      "source": "parsed"
+    },
+    {
+      "key_template": "gPitAxisBattVolt[{ai}]",
+      "label": "后备电源电压",
+      "unit": "V",
+      "group": "analog",
+      "source": "parsed"
+    },
+    {
+      "key_template": "gAxis{axis}BattCap",
+      "label": "后备电源容量",
+      "unit": "%",
+      "group": "analog",
+      "source": "parsed"
+    },
+    {
+      "key_template": "grPitLockMotorCurrent[{ai}]",
+      "label": "叶片电动锁电流",
+      "unit": "A",
+      "group": "analog",
+      "source": "parsed"
+    },
+    {
+      "key_template": "PitBladePosSetVal[{ai}]",
+      "label": "目标位置给定",
+      "unit": "°",
+      "group": "setpoint",
+      "source": "parsed",
+      "scale": 0.01,
+      "note": "协议值乘100传输，主控未换算，此处还原"
+    },
+    {
+      "key_template": "PitBladeSpeedSetVal[{ai}]",
+      "label": "速度给定",
+      "unit": "°/s",
+      "group": "setpoint",
+      "source": "parsed",
+      "scale": 0.01,
+      "note": "协议值乘100传输，主控未换算，此处还原"
+    },
+    {
+      "key_template": "PitBladeAccSetVal[{ai}]",
+      "label": "加速度给定",
+      "unit": "°/s²",
+      "group": "setpoint",
+      "source": "parsed",
+      "scale": 0.01,
+      "note": "协议值乘100传输，主控未换算，此处还原"
+    },
+    {
+      "key_template": "gPitMotorTemp[{ai}]",
+      "label": "电机温度",
+      "unit": "℃",
+      "group": "temp",
+      "source": "parsed"
+    },
+    {
+      "key_template": "gPitAxisBoxTemp[{ai}]",
+      "label": "轴柜温度",
+      "unit": "℃",
+      "group": "temp",
+      "source": "parsed"
+    },
+    {
+      "key_template": "gPitBattBoxTemp[{ai}]",
+      "label": "电容柜温度",
+      "unit": "℃",
+      "group": "temp",
+      "source": "parsed"
+    },
+    {
+      "key_template": "grPitGravitySensorTemp[{ai}]",
+      "label": "重力传感器温度",
+      "unit": "℃",
+      "group": "temp",
+      "source": "parsed"
+    },
+    {
+      "key_template": "gPitHubTemp",
+      "label": "轮毂温度",
+      "unit": "℃",
+      "group": "temp",
+      "source": "parsed"
+    },
+    {
+      "key_template": "grPitAccelerationX_MPU[{ai}]",
+      "label": "IMU X轴加速度",
+      "unit": "g",
+      "group": "imu",
+      "source": "parsed"
+    },
+    {
+      "key_template": "grPitAccelerationY_MPU[{ai}]",
+      "label": "IMU Y轴加速度",
+      "unit": "g",
+      "group": "imu",
+      "source": "parsed"
+    },
+    {
+      "key_template": "grPitAccelerationZ_MPU[{ai}]",
+      "label": "IMU Z轴加速度",
+      "unit": "g",
+      "group": "imu",
+      "source": "parsed"
+    },
+    {
+      "key_template": "guPit_StatWord[{ai}]",
+      "label": "变桨状态字 Pitch_StatWord",
+      "unit": "",
+      "group": "state",
+      "source": "proto",
+      "bit_table": "STATWORD_BITS"
+    },
+    {
+      "key_template": "gPitch{axis}Status1",
+      "label": "变桨状态字1 PitchStatus1",
+      "unit": "",
+      "group": "state",
+      "source": "proto",
+      "bit_table": "STATUS1_BITS",
+      "note": "协议表13：16位状态字，按位解析（bit0 使能 / bit1 91°接近开关 / bit2 96°限位 / bit3~15 故障与DI状态）"
+    },
+    {
+      "key_template": "gPitch{axis}Status2",
+      "label": "变桨状态字2 PitchStatus2",
+      "unit": "",
+      "group": "state",
+      "source": "proto",
+      "bit_table": "STATUS2_BITS"
+    },
+    {
+      "key_template": "gPitch{axis}Status3",
+      "label": "变桨状态字3 PitchStatus3",
+      "unit": "",
+      "group": "state",
+      "source": "proto",
+      "bit_table": "STATUS3_BITS"
+    },
+    {
+      "key_template": "gsPitchVersion{axis_suffix}",
+      "label": "变桨版本",
+      "unit": "",
+      "group": "device",
+      "source": "parsed"
+    },
+    {
+      "key_template": "AI_Pitch_Pit{axis}TypeCode",
+      "label": "机型代号",
+      "unit": "",
+      "group": "device",
+      "source": "parsed"
+    },
+    {
+      "key_template": "guPitSwitchDeviceState[{ai}]",
+      "label": "开关设备状态",
+      "unit": "",
+      "group": "state",
+      "source": "proto",
+      "bit_table": "SWITCH_DEVICE_BITS"
+    },
+    {
+      "key_template": "gPitchPitCtrlWord1[{ai}]",
+      "label": "变桨控制字1",
+      "unit": "",
+      "group": "ctrl",
+      "source": "proto",
+      "bit_table": "CTRLWORD1_BITS"
+    },
+    {
+      "key_template": "gPitchCtrlWord2",
+      "label": "变桨控制字2",
+      "unit": "",
+      "group": "ctrl",
+      "source": "proto",
+      "bit_table": "CTRLWORD2_BITS"
+    },
+    {
+      "key_template": "gPitchPitCtrlWord3[{ai}]",
+      "label": "变桨控制字3",
+      "unit": "",
+      "group": "ctrl",
+      "source": "proto",
+      "bit_table": "CTRLWORD3_BITS"
+    },
+    {
+      "key_template": "grPitMotPow[{ai}]",
+      "label": "电机发电功率",
+      "unit": "W",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：主控计算量"
+    },
+    {
+      "key_template": "grPitMotPowAvg[{ai}]",
+      "label": "电机平均功率",
+      "unit": "W",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：主控计算量"
+    },
+    {
+      "key_template": "grPitMotPowAvg10min[{ai}]",
+      "label": "电机10min平均功率",
+      "unit": "W",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：主控计算量"
+    },
+    {
+      "key_template": "gbPitCanOpenOk[{ai}]",
+      "label": "CANopen 通讯正常",
+      "unit": "",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：主控通讯状态"
+    },
+    {
+      "key_template": "gPitchAntiWTBladePosSetVal[{ai}]",
+      "label": "抗涡激叶片位置设定值",
+      "unit": "°",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：抗涡激与停机给定"
+    },
+    {
+      "key_template": "CI_AlgPitPos{axis}",
+      "label": "算法桨距角反馈",
+      "unit": "rad",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：算法桨距角反馈与给定"
+    },
+    {
+      "key_template": "CO_AlgPitPosDem{axis}",
+      "label": "算法桨距角给定",
+      "unit": "rad",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：算法桨距角反馈与给定"
+    },
+    {
+      "key_template": "grPitch{axis}BatTestModeInvDay",
+      "label": "备电测试间隔天数",
+      "unit": "天",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    },
+    {
+      "key_template": "grPitch{axis}BatCapInvDay",
+      "label": "备电电容检测间隔天数",
+      "unit": "天",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    },
+    {
+      "key_template": "grPitDrvCurrentStdVal[{ai}]",
+      "label": "驱动电流标准值",
+      "unit": "A",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    },
+    {
+      "key_template": "grPitDrvCurrentWarmValue[{ai}]",
+      "label": "驱动电流预警值",
+      "unit": "A",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    },
+    {
+      "key_template": "grPitDrvCurrentPTPWarnValue[{ai}]",
+      "label": "驱动电流峰峰值预警值",
+      "unit": "A",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    },
+    {
+      "key_template": "grPitDrvCurrentPTPValue[{ai}]",
+      "label": "驱动电流峰峰值",
+      "unit": "A",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    },
+    {
+      "key_template": "grPitchDrvCurrentNotch[{ai}]",
+      "label": "驱动电流陷波值",
+      "unit": "A",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    }
+  ],
+  "fault_word_channels": {
+    "1": {
+      "l": "gDriverErrWord1_L",
+      "h": "gDriverErrWord1_H",
+      "w32": "gDriverErrorWord1"
+    },
+    "2": {
+      "l": "gDriverErrWord2_L",
+      "h": "gDriverErrWord2_H",
+      "w32": "gDriverErrorWord2"
+    },
+    "3": {
+      "l": "gDriverErrWord3_L",
+      "h": "gDriverErrWord3_H",
+      "w32": "gDriverErrorWord3"
+    }
+  },
+  "global_signals": [
+    {
+      "axis": 0,
+      "key": "In_WindSpeed",
+      "label": "风速",
+      "unit": "m/s",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：主控风速"
+    },
+    {
+      "axis": 0,
+      "key": "Grid_ActivePower",
+      "label": "功率",
+      "unit": "kW",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：主控有功功率"
+    },
+    {
+      "axis": 0,
+      "key": "OpCtrl_SystemState",
+      "label": "MainLoop",
+      "unit": "",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：主控系统运行状态"
+    },
+    {
+      "axis": 0,
+      "key": "gStopModePitchTartetPos",
+      "label": "停机模式变桨目标位置",
+      "unit": "°",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：抗涡激与停机给定"
+    },
+    {
+      "axis": 0,
+      "key": "CI_AlgSpeConPitLim",
+      "label": "限速变桨角",
+      "unit": "rad",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：算法桨距角反馈与给定"
+    },
+    {
+      "axis": 0,
+      "key": "CI_AlgMinPitAng",
+      "label": "算法最小桨距角",
+      "unit": "rad",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：算法桨距角反馈与给定"
+    },
+    {
+      "axis": 0,
+      "key": "S_ActMinPitAng",
+      "label": "实际最小桨距角",
+      "unit": "rad",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：算法桨距角反馈与给定"
+    },
+    {
+      "axis": 0,
+      "key": "D_StaPitAng",
+      "label": "停机桨距角",
+      "unit": "rad",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "通讯协议外：算法桨距角反馈与给定"
+    },
+    {
+      "axis": 0,
+      "key": "gbPitResistOverTempReduct",
+      "label": "泄放电阻过温降容",
+      "unit": "",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    },
+    {
+      "axis": 0,
+      "key": "gbPitResistOverPowReduct",
+      "label": "泄放电阻过功率降容",
+      "unit": "",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    },
+    {
+      "axis": 0,
+      "key": "gbPitResistProtectMode",
+      "label": "泄放电阻保护模式",
+      "unit": "",
+      "group": "other",
+      "source": "parsed",
+      "in_protocol": false,
+      "note": "备电/电阻保护/电流保护"
+    }
+  ]
+}

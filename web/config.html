@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPOT · 配置管理</title>
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<script>try{var _t=localStorage.getItem('pitch_theme_v1');document.documentElement.dataset.theme=(_t==='dark'||_t==='light')?_t:'light';}catch(e){}</script>
+<link rel="stylesheet" href="/static/app.css?v=20261213a">
+<link rel="stylesheet" href="/static/config.css?v=20261213b">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <img class="logo" src="/logo.png" alt="SPOT" width="20" height="20">
+    <span>SPOT · 配置管理</span>
+    <span class="ver-badge" id="cfgBadge">X3</span>
+    <span class="sub">resources/mappings/*.json</span>
+  </div>
+  <div class="actions">
+    <button class="btn" id="btnNewCfg">＋ 新建配置</button>
+    <button class="btn" id="btnCheckSample">🧪 样本通道校验</button>
+    <button class="btn primary" id="btnSaveCfg" title="保存当前配置 (Ctrl+S)">💾 保存配置</button>
+    <a class="btn" href="/">← 返回分析页</a>
+    <div class="theme-switch" id="themeSwitch" role="group" aria-label="切换深浅色主题" title="切换深色 / 浅色界面主题">
+      <button type="button" class="theme-opt" id="btnThemeDark" data-theme="dark">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M6 .278a.77.77 0 0 1 .08.858 7.2 7.2 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277q.792-.001 1.533-.16a.79.79 0 0 1 .81.316.73.73 0 0 1-.031.893A8.35 8.35 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.75.75 0 0 1 6 .278"/></svg>
+        <span>深色</span>
+      </button>
+      <button type="button" class="theme-opt active" id="btnThemeLight" data-theme="light">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M8 0a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 0m0 13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 13m8-5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2a.5.5 0 0 1 .5.5M3 8a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2A.5.5 0 0 1 3 8m10.657-5.657a.5.5 0 0 1 0 .707l-1.414 1.415a.5.5 0 1 1-.707-.708l1.414-1.414a.5.5 0 0 1 .707 0m-9.193 9.193a.5.5 0 0 1 0 .707L3.05 13.657a.5.5 0 0 1-.707-.707l1.414-1.414a.5.5 0 0 1 .707 0m9.193 2.121a.5.5 0 0 1-.707 0l-1.414-1.414a.5.5 0 0 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .707M4.464 4.465a.5.5 0 0 1-.707 0L2.343 3.05a.5.5 0 1 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .708"/></svg>
+        <span>浅色</span>
+      </button>
+    </div>
+    <button type="button" class="btn" id="btnLogout" title="退出当前登录会话">🔒 退出</button>
+    <script>
+      (function(){
+        var d=document.getElementById('btnThemeDark'), l=document.getElementById('btnThemeLight');
+        function setT(t){
+          t=(t==='light')?'light':'dark';
+          document.documentElement.dataset.theme=t;
+          if(d)d.classList.toggle('active',t==='dark');
+          if(l)l.classList.toggle('active',t==='light');
+          try{localStorage.setItem('pitch_theme_v1',t);}catch(e){}
+        }
+        try{setT(localStorage.getItem('pitch_theme_v1')||'light');}catch(e){setT('light');}
+        if(d)d.addEventListener('click',function(){setT('dark');});
+        if(l)l.addEventListener('click',function(){setT('light');});
+        fetch('/api/health').then(function(r){return r.ok?r.json():null;}).then(function(h){
+          if(h&&h.desktop){
+            var bo=document.getElementById('btnLogout');
+            if(bo){bo.hidden=true;bo.style.display='none';}
+          }
+        }).catch(function(){});
+      })();
+    </script>
+  </div>
+</header>
+
+<main class="cfg-layout">
+  <aside class="cfg-sidebar">
+    <div class="cfg-side-section cfg-side-grow" data-sec="map">
+      <div class="cfg-side-head" role="button" tabindex="0" aria-expanded="true">
+        <span class="cfg-side-title"><svg class="cfg-side-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>配置文件</span>
+        <span class="cfg-count" id="cfgCount">0</span>
+      </div>
+      <div class="cfg-list cfg-list-map" id="cfgList"></div>
+    </div>
+
+    <div class="cfg-side-section cfg-side-grow" data-sec="vendor">
+      <div class="cfg-side-head" role="button" tabindex="0" aria-expanded="true">
+        <span class="cfg-side-title"><svg class="cfg-side-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>驱动器故障字解析</span>
+        <span class="cfg-count" id="vendorCount">0</span>
+      </div>
+      <div class="cfg-list cfg-list-vendor" id="vendorList"></div>
+    </div>
+
+    <div class="cfg-side-section cfg-side-fixed" data-sec="bit">
+      <div class="cfg-side-head" role="button" tabindex="0" aria-expanded="true">
+        <span class="cfg-side-title"><svg class="cfg-side-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>状态字 / 控制字位表</span>
+        <span class="cfg-count" id="bitTableCount">0</span>
+      </div>
+      <div class="cfg-list cfg-list-bit" id="bitTableList"></div>
+    </div>
+
+    <div class="cfg-side-foot">
+      <div class="cfg-hint">
+        模板占位符：<code>{ai}</code> 0/1/2 · <code>{axis}</code> 1/2/3 · <code>{axis_suffix}</code> 空/2/3
+      </div>
+    </div>
+  </aside>
+
+  <section class="cfg-main">
+    <div class="cfg-toolbar">
+      <div class="cfg-mode-tabs">
+        <button type="button" class="cfg-tab active" data-mode="form">可视化表格编辑</button>
+        <button type="button" class="cfg-tab" data-mode="json">JSON 源码编辑</button>
+      </div>
+      <div class="cfg-toolbar-spacer"></div>
+      <span class="cfg-dirty" id="dirtyHint" hidden>● 有未保存修改</span>
+      <button class="btn tiny" id="btnReloadCfg">↻ 重新读取</button>
+      <button class="btn tiny danger" id="btnDeleteCfg" disabled>🗑 删除配置</button>
+    </div>
+
+    <!-- 表单模式 -->
+    <div class="cfg-pane active" id="paneForm">
+      <!-- 分组定义（可增删改名与排序） -->
+      <div class="cfg-card" id="cardGroups">
+        <div class="cfg-card-head">
+          <span class="cfg-card-title">分组定义 <span class="cfg-sub">groups</span></span>
+          <div class="cfg-card-ops">
+            <span class="cfg-rowcount" id="grpCount">0 行</span>
+          </div>
+        </div>
+
+        <div class="cfg-subsec">
+          <div class="cfg-subsec-head">
+            <span class="cfg-subsec-title"><span class="cfg-dot proto"></span>分轴分组定义</span>
+            <span class="cfg-rowcount" id="grpAxisCount">0 行</span>
+            <button type="button" class="btn tiny" id="btnAddGroupAxis">＋ 添加</button>
+          </div>
+          <div class="cfg-table-wrap cfg-table-short" id="wrapGroupsAxis">
+            <table class="cfg-table" id="tblGroupsAxis">
+              <colgroup>
+                <col style="width:38px"><col style="width:210px"><col style="width:320px"><col style="width:110px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>分组 ID</th>
+                  <th>显示名称</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="cfg-empty" id="grpAxisEmpty" hidden>暂无分轴分组，点「＋ 添加」新增</div>
+          </div>
+        </div>
+
+        <div class="cfg-subsec">
+          <div class="cfg-subsec-head">
+            <span class="cfg-subsec-title"><span class="cfg-dot nonproto"></span>主控分组定义</span>
+            <span class="cfg-rowcount" id="grpGlobCount">0 行</span>
+            <button type="button" class="btn tiny" id="btnAddGroupGlob">＋ 添加</button>
+          </div>
+          <div class="cfg-table-wrap cfg-table-short" id="wrapGroupsGlob">
+            <table class="cfg-table" id="tblGroupsGlob">
+              <colgroup>
+                <col style="width:38px"><col style="width:210px"><col style="width:320px"><col style="width:110px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>分组 ID</th>
+                  <th>显示名称</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="cfg-empty" id="grpGlobEmpty" hidden>暂无主控分组，点「＋ 添加」新增</div>
+          </div>
+        </div>
+
+        <div class="cfg-hnote">
+          分组 ID 对应信号配置里的 <code>group</code> 字段，改名会同步改写所有引用它的信号；
+          显示名称只影响界面文字。列表顺序即信号树中的分组顺序。
+        </div>
+      </div>
+
+      <!-- 分轴信号：协议 / 非协议 -->
+      <div class="cfg-card" id="cardAxis">
+        <div class="cfg-card-head">
+          <span class="cfg-card-title">分轴信号 <span class="cfg-sub">axis_signals</span></span>
+          <div class="cfg-card-ops">
+            <input type="search" class="cfg-filter" id="filterAxis" placeholder="筛选通道 / 中文名 / 单位…" autocomplete="off">
+            <span class="cfg-rowcount" id="axisCount">0 行</span>
+          </div>
+        </div>
+
+        <div class="cfg-subsec">
+          <div class="cfg-subsec-head">
+            <span class="cfg-subsec-title"><span class="cfg-dot proto"></span>协议信号</span>
+            <span class="cfg-rowcount" id="axisProtoCount">0 行</span>
+            <button type="button" class="btn tiny" id="btnAddAxisProto">＋ 添加</button>
+          </div>
+          <div class="cfg-table-wrap" id="wrapAxisProto">
+            <table class="cfg-table cfg-table-fixed" id="tblAxisProto">
+              <colgroup>
+                <col style="width:38px"><col style="width:330px"><col style="width:200px"><col style="width:62px">
+                <col style="width:140px"><col style="width:58px"><col style="width:152px"><col style="width:92px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>通道模板</th>
+                  <th>中文名称</th>
+                  <th>单位</th>
+                  <th>分组</th>
+                  <th>缩放</th>
+                  <th>位表</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="cfg-empty" id="axisProtoEmpty" hidden>没有匹配的协议信号</div>
+          </div>
+        </div>
+
+        <div class="cfg-subsec">
+          <div class="cfg-subsec-head">
+            <span class="cfg-subsec-title"><span class="cfg-dot nonproto"></span>非协议信号</span>
+            <span class="cfg-rowcount" id="axisNonProtoCount">0 行</span>
+            <button type="button" class="btn tiny" id="btnAddAxisNonProto">＋ 添加</button>
+          </div>
+          <div class="cfg-table-wrap" id="wrapAxisNonProto">
+            <table class="cfg-table cfg-table-fixed" id="tblAxisNonProto">
+              <colgroup>
+                <col style="width:38px"><col style="width:330px"><col style="width:200px"><col style="width:62px">
+                <col style="width:140px"><col style="width:58px"><col style="width:152px"><col style="width:92px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>通道模板</th>
+                  <th>中文名称</th>
+                  <th>单位</th>
+                  <th>分组</th>
+                  <th>缩放</th>
+                  <th>位表</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="cfg-empty" id="axisNonProtoEmpty" hidden>没有匹配的非协议信号</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 主控信号：协议 / 非协议 -->
+      <div class="cfg-card" id="cardGlob">
+        <div class="cfg-card-head">
+          <span class="cfg-card-title">主控信号 <span class="cfg-sub">global_signals</span></span>
+          <div class="cfg-card-ops">
+            <input type="search" class="cfg-filter" id="filterGlob" placeholder="筛选通道 / 中文名 / 单位…" autocomplete="off">
+            <span class="cfg-rowcount" id="globCount">0 行</span>
+          </div>
+        </div>
+
+        <div class="cfg-subsec">
+          <div class="cfg-subsec-head">
+            <span class="cfg-subsec-title"><span class="cfg-dot proto"></span>协议信号</span>
+            <span class="cfg-rowcount" id="globProtoCount">0 行</span>
+            <button type="button" class="btn tiny" id="btnAddGlobProto">＋ 添加</button>
+          </div>
+          <div class="cfg-table-wrap" id="wrapGlobProto">
+            <table class="cfg-table cfg-table-fixed" id="tblGlobProto">
+              <colgroup>
+                <col style="width:38px"><col style="width:330px"><col style="width:200px"><col style="width:62px">
+                <col style="width:140px"><col style="width:58px"><col style="width:152px"><col style="width:92px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>通道名</th>
+                  <th>中文名称</th>
+                  <th>单位</th>
+                  <th>分组</th>
+                  <th>缩放</th>
+                  <th>位表</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="cfg-empty" id="globProtoEmpty" hidden>没有匹配的协议信号</div>
+          </div>
+        </div>
+
+        <div class="cfg-subsec">
+          <div class="cfg-subsec-head">
+            <span class="cfg-subsec-title"><span class="cfg-dot nonproto"></span>非协议信号</span>
+            <span class="cfg-rowcount" id="globNonProtoCount">0 行</span>
+            <button type="button" class="btn tiny" id="btnAddGlobNonProto">＋ 添加</button>
+          </div>
+          <div class="cfg-table-wrap" id="wrapGlobNonProto">
+            <table class="cfg-table cfg-table-fixed" id="tblGlobNonProto">
+              <colgroup>
+                <col style="width:38px"><col style="width:330px"><col style="width:200px"><col style="width:62px">
+                <col style="width:140px"><col style="width:58px"><col style="width:152px"><col style="width:92px">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>通道名</th>
+                  <th>中文名称</th>
+                  <th>单位</th>
+                  <th>分组</th>
+                  <th>缩放</th>
+                  <th>位表</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="cfg-empty" id="globNonProtoEmpty" hidden>没有匹配的非协议信号</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="cfg-card" id="cardFaultWords">
+        <div class="cfg-card-title">2.5代驱动器故障字通道 <span class="cfg-sub">fault_word_channels</span></div>
+        <div class="cfg-table-wrap">
+          <table class="cfg-table cfg-table-fixed" id="tblFaultWords">
+            <colgroup>
+              <col style="width:80px"><col><col><col>
+            </colgroup>
+            <thead>
+              <tr><th>轴</th><th>低16位 (_L)</th><th>高16位 (_H)</th><th>32位通道 (参考)</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- JSON 模式 -->
+    <div class="cfg-pane" id="paneJson">
+      <div class="cfg-json-bar">
+        <button type="button" class="btn tiny" id="btnFormatJson">格式化 JSON</button>
+        <span class="cfg-json-status" id="jsonStatus">JSON 语法正常</span>
+      </div>
+      <textarea id="jsonEditor" spellcheck="false"></textarea>
+    </div>
+
+    <!-- 供应商故障字解析编辑 -->
+    <div class="cfg-pane" id="paneVendorFault">
+      <div class="cfg-card">
+        <div class="cfg-card-head">
+          <span class="cfg-card-title">故障位解析表 <span class="cfg-sub">Bit 位 ↔ 代码 / 名称（未使用的位写「预留」）</span></span>
+          <div class="cfg-card-ops">
+            <span class="cfg-badge-pill" id="vfStatusBadge">—</span>
+            <input type="search" class="cfg-filter" id="filterVfBits" placeholder="筛选代码 / 名称 / Bit…" autocomplete="off">
+            <span class="cfg-rowcount" id="vfCount">0 行</span>
+            <button type="button" class="btn tiny danger" id="btnVfReset">↺ 恢复默认</button>
+          </div>
+        </div>
+        <div class="cfg-table-wrap cfg-table-tall" id="wrapVf">
+          <table class="cfg-table cfg-table-fixed" id="tblVendorBits">
+            <colgroup>
+              <col style="width:74px">
+              <col style="width:54px">
+              <col style="width:170px">
+              <col>
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Bit 位</th>
+                <th>段</th>
+                <th>故障代码</th>
+                <th>故障名称</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <div class="cfg-empty" id="vfEmpty" hidden>没有匹配的位定义</div>
+        </div>
+        <div class="cfg-hnote" id="vfHNote" hidden></div>
+      </div>
+    </div>
+
+    <!-- 状态字 / 控制字位表编辑 -->
+    <div class="cfg-pane" id="paneBitTable">
+      <div class="cfg-card">
+        <div class="cfg-card-head">
+          <span class="cfg-card-title">
+            <span id="btTitle">位表</span>
+            <span class="cfg-sub" id="btSub">—</span>
+          </span>
+          <div class="cfg-card-ops">
+            <span class="cfg-badge-pill" id="btBadge">—</span>
+            <input type="search" class="cfg-filter" id="filterBtBits" placeholder="筛选 Bit / 符号 / 含义…" autocomplete="off">
+            <span class="cfg-rowcount" id="btCount">0 行</span>
+            <button type="button" class="btn tiny" id="btnBtAddRow" hidden>＋ 添加取值</button>
+            <button type="button" class="btn tiny danger" id="btnBtReset">↺ 恢复默认</button>
+          </div>
+        </div>
+        <div class="cfg-table-wrap cfg-table-tall" id="wrapBt">
+          <table class="cfg-table cfg-table-fixed" id="tblBitTable">
+            <colgroup>
+              <col style="width:74px">
+              <col class="bt-col-sym" style="width:210px">
+              <col>
+            </colgroup>
+            <thead>
+              <tr>
+                <th id="btThKey">Bit 位</th>
+                <th id="btThSym" class="bt-col-sym">符号</th>
+                <th id="btThDesc">含义</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+          <div class="cfg-empty" id="btEmpty" hidden>没有匹配的位定义</div>
+        </div>
+        <div class="cfg-hnote" id="btNote"></div>
+      </div>
+    </div>
+
+    <!-- 样本校验结果面板 -->
+    <div class="cfg-check-panel" id="checkPanel" hidden>
+      <div class="cfg-check-head">
+        <span id="checkTitle">样本匹配检查结果</span>
+        <button type="button" class="btn tiny" id="btnCloseCheck">关闭</button>
+      </div>
+      <div class="cfg-check-body" id="checkBody"></div>
+    </div>
+  </section>
+</main>
+
+<!-- 新建配置弹窗 -->
+<div class="cfg-modal" id="newCfgModal" hidden>
+  <div class="cfg-modal-box" role="dialog" aria-modal="true" aria-labelledby="newCfgTitle">
+    <div class="cfg-modal-title" id="newCfgTitle">新建配置</div>
+    <label class="cfg-modal-field">配置名称
+      <input type="text" id="newCfgName" placeholder="例如 X5" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="cfg-modal-check">
+      <input type="checkbox" id="newCfgCopy" checked>
+      <span>以当前配置为模板复制内容</span>
+    </label>
+    <div class="cfg-modal-err" id="newCfgErr"></div>
+    <div class="cfg-modal-ops">
+      <button type="button" class="btn" id="btnNewCfgCancel">取消</button>
+      <button type="button" class="btn primary" id="btnNewCfgOk">创建</button>
+    </div>
+  </div>
+</div>
+
+<div class="cfg-modal" id="cfgPrompt" hidden>
+  <div class="cfg-modal-box" role="dialog" aria-modal="true" aria-labelledby="cfgPromptTitle">
+    <div class="cfg-modal-title" id="cfgPromptTitle">重命名</div>
+    <label class="cfg-modal-field"><span id="cfgPromptLabel">名称</span>
+      <input type="text" id="cfgPromptInput" autocomplete="off" spellcheck="false">
+    </label>
+    <div class="cfg-prompt-hint" id="cfgPromptHint"></div>
+    <div class="cfg-modal-err" id="cfgPromptErr"></div>
+    <div class="cfg-modal-ops">
+      <button type="button" class="btn" id="btnPromptCancel">取消</button>
+      <button type="button" class="btn primary" id="btnPromptOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="/static/config.js?v=20261213b"></script>
+</body>
+</html>

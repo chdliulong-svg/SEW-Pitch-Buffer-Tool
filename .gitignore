@@ -1,0 +1,45 @@
+# ============================================================
+# SPOT Web 版（Linux 部署）忽略规则
+# 原则：仓库只存代码 / 默认模板；服务器本地生成或修改的文件一律忽略，
+#       保证 git pull 永远不会覆盖服务器上的运行数据。
+# ============================================================
+
+# 虚拟环境
+.venv/
+venv/
+
+# 服务器本地配置（含明文密码，绝不入库）
+.env
+deploy/linux/.env
+
+# 运行时生成的用户配置（/config 页面修改后存在这里）
+resources/mappings/*.json
+!resources/mappings/X3.default.json
+resources/bit_tables.json
+resources/vendor_faults.json
+
+# 上传文件 / 输出
+output/
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+
+# 打包产物（本仓库只做 Web 部署，不打包桌面版）
+dist/
+build/
+*.exe
+*.spec
+
+# 桌面版 / Electron / 文档 / 本地工具目录（本仓库不再包含）
+electron/
+docs/
+.workbuddy/
+.workbuddy-ai/
+*.bat
+
+# 本地调试探针
+_shot_*.py
+_check_*.py
+_reparse*.py
+_cfg_layout*.py

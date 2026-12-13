@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPOT · 访问鉴权</title>
+<link rel="icon" href="/favicon.ico" type="image/x-icon">
+<style>
+  :root{
+    --bg:#0f1419;
+    --panel:#171d24;
+    --panel2:#1e262f;
+    --border:#2a3540;
+    --text:#d8e0e8;
+    --text-dim:#7d8b99;
+    --accent:#2f81f7;
+    --danger:#e5484d;
+    --body-glow:#162130;
+    --shadow:0 18px 48px rgba(0,0,0,.55);
+    --foot-line:#222b35;
+    --mono:'Consolas','Cascadia Mono','Courier New',monospace;
+  }
+  :root[data-theme="light"]{
+    --bg:#f4f6f9;
+    --panel:#ffffff;
+    --panel2:#f1f5f9;
+    --border:#d8e0ea;
+    --text:#1e293b;
+    --text-dim:#64748b;
+    --accent:#2563eb;
+    --danger:#dc2626;
+    --body-glow:#e0ebff;
+    --shadow:0 16px 42px rgba(15,23,42,.12);
+    --foot-line:#e2e8f0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:radial-gradient(circle at 50% 25%, var(--body-glow) 0%, var(--bg) 68%);
+    color:var(--text);
+    font:13px/1.5 "Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;
+    display:flex; align-items:center; justify-content:center;
+    padding:20px; position:relative;
+  }
+  .login-theme-btn{
+    position:fixed; top:16px; right:18px;
+    background:var(--panel); border:1px solid var(--border); color:var(--text-dim);
+    border-radius:16px; padding:5px 12px; font-size:12px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:5px; transition:all .15s;
+  }
+  .login-theme-btn:hover{color:var(--text); border-color:var(--accent);}
+  .auth-card{
+    width:100%; max-width:380px;
+    background:var(--panel); border:1px solid var(--border);
+    border-radius:10px; box-shadow:var(--shadow);
+    padding:28px 26px 24px;
+  }
+  .auth-head{
+    display:flex; align-items:center; gap:10px; margin-bottom:8px;
+  }
+  .auth-logo{color:var(--accent); font-size:22px; line-height:1;}
+  .auth-logo-img{border-radius:5px; display:block; flex-shrink:0;}
+  .auth-title{font-size:17px; font-weight:600; letter-spacing:.3px;}
+  .auth-ver{
+    margin-left:auto; font:600 11px/1.2 var(--mono); color:#9ec5ff;
+    background:rgba(47,129,247,.16); border:1px solid rgba(47,129,247,.42);
+    padding:2px 8px; border-radius:10px;
+  }
+  /* Git 提交号徽标：紧跟在版本号后面，同款式；取不到时整块不显示 */
+  .auth-ver.auth-commit{margin-left:0; opacity:.82; cursor:help;}
+  .auth-ver:empty{display:none;}
+  .auth-sub{
+    color:var(--text-dim); font-size:12px; margin-bottom:20px;
+  }
+  .field-label{
+    display:block; font-size:12px; color:var(--text-dim); margin-bottom:6px;
+  }
+  .pwd-wrap{
+    position:relative; display:flex; align-items:center;
+  }
+  .pwd-input{
+    width:100%; background:var(--bg); color:var(--text);
+    border:1px solid var(--border); border-radius:6px;
+    padding:9px 38px 9px 12px; font-size:14px; font-family:var(--mono);
+    outline:none; transition:border-color .15s, box-shadow .15s;
+  }
+  .pwd-input:focus{
+    border-color:var(--accent); box-shadow:0 0 0 2px rgba(47,129,247,.2);
+  }
+  .pwd-eye{
+    position:absolute; right:8px; background:none; border:none;
+    color:var(--text-dim); cursor:pointer; font-size:14px; padding:4px;
+    line-height:1; border-radius:4px;
+  }
+  .pwd-eye:hover{color:var(--text); background:var(--panel2);}
+  .err-box{
+    margin-top:10px; padding:7px 10px; border-radius:5px;
+    background:rgba(229,72,77,.14); border:1px solid rgba(229,72,77,.45);
+    color:#ffb3b5; font-size:12px;
+  }
+  .err-box[hidden]{display:none;}
+  .btn-submit{
+    width:100%; margin-top:16px; padding:9px 14px;
+    background:var(--accent); border:1px solid var(--accent);
+    color:#fff; border-radius:6px; font-size:13px; font-weight:600;
+    cursor:pointer; transition:background .15s, opacity .15s;
+  }
+  .btn-submit:hover:not(:disabled){background:#4189f8;}
+  .btn-submit:disabled{opacity:.55; cursor:not-allowed;}
+  .auth-foot{
+    margin-top:16px; padding-top:12px; border-top:1px solid var(--foot-line);
+    color:var(--text-dim); font-size:11px; text-align:center;
+  }
+</style>
+<script>try{var _t=localStorage.getItem('pitch_theme_v1');if(_t==='light'||_t==='dark')document.documentElement.dataset.theme=_t;}catch(e){}</script>
+</head>
+<body>
+<button type="button" class="login-theme-btn" id="btnLoginTheme" title="切换深色 / 浅色主题">☀ 浅色</button>
+
+<main class="auth-card">
+  <div class="auth-head">
+    <img class="auth-logo-img" src="/logo.png" alt="SPOT" width="26" height="26">
+    <span class="auth-title">SPOT · 访问鉴权</span>
+    <span class="auth-ver" id="appVersion">v2.5.0</span>
+    <span class="auth-ver auth-commit" id="appCommit" title="Git 提交编号"></span>
+  </div>
+  <p class="auth-sub">SPOT — SEW Pitch-buffer Observation Tool<br>请输入访问密码后进入 Buffer(.sec) 分析系统</p>
+
+  <form id="loginForm" autocomplete="off">
+    <label class="field-label" for="password">访问密码</label>
+    <div class="pwd-wrap">
+      <input class="pwd-input" id="password" name="password" type="password"
+             placeholder="请输入密码…" autofocus required>
+      <button type="button" class="pwd-eye" id="btnTogglePwd" title="显示/隐藏密码">👁</button>
+    </div>
+    <div class="err-box" id="errBox" hidden></div>
+    <button type="submit" class="btn-submit" id="btnSubmit">🔓 验证并进入</button>
+  </form>
+
+  <div class="auth-foot">SPOT · 受保护工作区</div>
+</main>
+
+<script>
+'use strict';
+(function () {
+  const btnTheme = document.getElementById('btnLoginTheme');
+  function syncThemeUI(t) {
+    t = (t === 'light') ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    if (btnTheme) btnTheme.textContent = (t === 'light') ? '🌙 深色' : '☀ 浅色';
+    try { localStorage.setItem('pitch_theme_v1', t); } catch (e) {}
+  }
+  try { syncThemeUI(localStorage.getItem('pitch_theme_v1') || 'light'); } catch (e) { syncThemeUI('light'); }
+  if (btnTheme) {
+    btnTheme.addEventListener('click', () => {
+      syncThemeUI(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+    });
+  }
+  const form = document.getElementById('loginForm');
+  const pwdInput = document.getElementById('password');
+  const btnEye = document.getElementById('btnTogglePwd');
+  const btnSubmit = document.getElementById('btnSubmit');
+  const errBox = document.getElementById('errBox');
+  const verEl = document.getElementById('appVersion');
+  const commitEl = document.getElementById('appCommit');
+
+  fetch('/api/health').then((r) => r.ok ? r.json() : null).then((h) => {
+    if (!h) return;
+    if (h.version && verEl) verEl.textContent = h.version;
+    if (commitEl) {
+      commitEl.textContent = h.commit || '';
+      if (h.commit) commitEl.title = 'Git 提交 ' + h.commit;
+    }
+  }).catch(() => {});
+
+  btnEye.addEventListener('click', () => {
+    const show = pwdInput.type === 'password';
+    pwdInput.type = show ? 'text' : 'password';
+    btnEye.textContent = show ? '🙈' : '👁';
+    pwdInput.focus();
+  });
+
+  function getNextUrl() {
+    const qs = new URLSearchParams(window.location.search);
+    const n = qs.get('next') || '/';
+    return (n.startsWith('/') && !n.startsWith('//')) ? n : '/';
+  }
+
+  function showErr(msg) {
+    errBox.textContent = msg;
+    errBox.hidden = false;
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errBox.hidden = true;
+    const password = pwdInput.value;
+    btnSubmit.disabled = true;
+    btnSubmit.textContent = '验证中…';
+    try {
+      const r = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        showErr(data.detail || '密码错误，请重试');
+        pwdInput.select();
+        pwdInput.focus();
+        return;
+      }
+      window.location.replace(getNextUrl());
+    } catch (err) {
+      showErr('网络请求失败：' + (err && err.message ? err.message : '未知错误'));
+    } finally {
+      btnSubmit.disabled = false;
+      btnSubmit.textContent = '🔓 验证并进入';
+    }
+  });
+})();
+</script>
+</body>
+</html>

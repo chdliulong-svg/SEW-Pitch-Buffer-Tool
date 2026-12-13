@@ -1,0 +1,53 @@
+# ============================================================
+# SPOT Web 服务 systemd unit
+#
+# 安装：
+#   1. 先按 README-Linux.md 完成 install.sh
+#   2. 按实际部署路径修改下面 3 处路径（示例为 /opt/spot）
+#      - WorkingDirectory
+#      - EnvironmentFile
+#      - ExecStart（两处）
+#   3. sudo cp spot.service /etc/systemd/system/spot.service
+#      sudo systemctl daemon-reload
+#      sudo systemctl enable --now spot
+#   4. sudo systemctl status spot && journalctl -u spot -f
+#
+# 重要：SPOT 的会话状态保存在进程内存中，只能单实例运行。
+#       不要调整成 --workers > 1，也不要起多个实例分担同一端口。
+# ============================================================
+
+[Unit]
+Description=SPOT - SEW Pitch-buffer Observation Tool (Web)
+Documentation=https://github.com/chdliulong-svg/SEW-Pitch-Buffer-Tool
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=spot
+Group=spot
+WorkingDirectory=/opt/spot
+EnvironmentFile=/opt/spot/deploy/linux/.env
+
+# 不要用 uvicorn --workers：会话在进程内存，多 worker 会导致上传后会话丢失
+# 默认对外直接开放 8080（密码在 .env 里，默认 1234，建议改强密码）
+ExecStart=/opt/spot/.venv/bin/python /opt/spot/src/web_app.py --host 0.0.0.0 --port 8080
+
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+
+# 安全加固（日志写入 journald）
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/opt/spot/output /opt/spot/resources /var/lib/spot
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=spot
+
+[Install]
+WantedBy=multi-user.target
