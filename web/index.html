@@ -6,14 +6,19 @@
 <title>SPOT — SEW Pitch-buffer Observation Tool</title>
 <script>try{var _t=localStorage.getItem('pitch_theme_v1');document.documentElement.dataset.theme=(_t==='dark'||_t==='light')?_t:'light';}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
-<link rel="stylesheet" href="/static/app.css?v=20261212ae">
+<link rel="stylesheet" href="/static/app.css?v=20261214a">
 </head>
 <body>
 
 <!-- 顶部工具栏 -->
 <header class="topbar">
   <div class="brand">
-    <img class="logo" src="/logo.png" alt="SPOT" width="20" height="20">
+    <span class="logo-wrap">
+      <img class="logo" src="/logo.png" alt="SPOT" width="20" height="20">
+      <span class="logo-zoom-pop" aria-hidden="true">
+        <img src="/logo.png" alt="" width="144" height="144">
+      </span>
+    </span>
     <span>SPOT</span>
     <span class="ver-badge" id="appVersion" title="当前软件版本">v2.5.0</span>
     <span class="ver-badge ver-commit" id="appCommit" title="Git 提交编号"></span>
