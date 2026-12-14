@@ -112,8 +112,10 @@ function updateAreaVisibility() {
   const isBit = CS.area === 'bit';
   const isMapping = !isVendor && !isBit;
   document.querySelectorAll('.cfg-mode-tabs').forEach((el) => { el.hidden = !isMapping; });
+  if ($('vfToolbarHead')) $('vfToolbarHead').hidden = !isVendor;
   if ($('btnCheckSample')) $('btnCheckSample').disabled = !isMapping;
   if ($('btnDeleteCfg')) {
+    $('btnDeleteCfg').hidden = !isMapping;
     $('btnDeleteCfg').disabled = !isMapping || !CS.curName || CS.curName === CS.defaultName;
   }
   if ($('paneForm')) $('paneForm').classList.toggle('active', isMapping && CS.mode === 'form');
