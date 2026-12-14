@@ -1986,9 +1986,6 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
         S._lastHoverT = pt.x;
         updateStatsLiveValues(pt.x);
       }
-      const ts = res.timeStrings[i] || '';
-      const el = $('cursorTime');
-      if (el) el.textContent = ts ? `${ts}  (${t[i].toFixed(3)}s)` : t[i].toFixed(3) + 's';
       if (showVLine && pt.xaxis && typeof pt.xaxis.l2p === 'function'
           && typeof pt.xaxis._offset === 'number') {
         const px = pt.xaxis._offset + pt.xaxis.l2p(pt.x) + (S.plotEl.offsetLeft || 0);
@@ -2003,10 +2000,6 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       const cx = (ev.event && typeof ev.event.clientX === 'number') ? ev.event.clientX : lastClientX;
       const cy = (ev.event && typeof ev.event.clientY === 'number') ? ev.event.clientY : lastClientY;
       renderHoverProbe(pt.x, cx, cy, hSub);
-    });
-    S.plotEl.on('plotly_unhover', () => {
-      const el = $('cursorTime');
-      if (el && lastClientX === null) el.textContent = '—';
     });
 
     if (typeof S.plotEl.addEventListener === 'function') {
@@ -2037,12 +2030,6 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
             if (typeof tv === 'number' && isFinite(tv)) {
               S._lastHoverT = tv;
               updateStatsLiveValues(tv);
-              const sIdx = nearestTimeIndex(t, tv);
-              if (sIdx >= 0) {
-                const ts = res.timeStrings[sIdx] || '';
-                const el = $('cursorTime');
-                if (el) el.textContent = ts ? `${ts}  (${t[sIdx].toFixed(3)}s)` : t[sIdx].toFixed(3) + 's';
-              }
               renderHoverProbe(tv, ev.clientX, ev.clientY, pickSubIdxAtY(yRel));
             }
           }
@@ -2056,8 +2043,6 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
         lastClientY = null;
         vGuide.hidden = true;
         hideHoverProbe();
-        const el = $('cursorTime');
-        if (el) el.textContent = '—';
       });
       S.plotEl.addEventListener('wheel', handlePlotWheel, { passive: false, capture: true });
     }

@@ -412,7 +412,6 @@ async function focusEventRow(e, tr) {
   document.querySelectorAll('#evTable tbody tr.ev-active, #compareTable tbody tr.ev-active, #commIncTable tbody tr.ev-active')
     .forEach((r) => r.classList.remove('ev-active'));
   if (tr) tr.classList.add('ev-active');
-  $('cursorTime').textContent = e.text || fmt(e.t, 3) + 's';
 
   const hasT = typeof e.t === 'number' && isFinite(e.t);
   const half = (hasT && e.endT && isFinite(e.endT) && e.endT > e.t)
