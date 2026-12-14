@@ -265,8 +265,8 @@ _BUILTIN_VENDOR_FAULT_SPECS = {
     'sepe25': _build_spec('电力电子2.5代', 'l16h14', PFU_ALL, pending=False),
     'sungrow': _build_spec('阳光电源', 'l30', SUNGROW_ALL, pending=False),
     'ssb': _build_spec('SSB', 'ssb', SSB_ALL, pending=False, h_map=SSB_H_BITS),
-    'gnxk': _build_spec('国能信控', 'l30', PENDING_BIT_MAP, pending=True),
-    'dqfd': _build_spec('电气风电', 'l30', PENDING_BIT_MAP, pending=True),
+    'gnxk': _build_spec('国能信控', 'l30', PENDING_BIT_MAP, pending=False),
+    'dqfd': _build_spec('电气风电', 'l30', PENDING_BIT_MAP, pending=False),
 }
 
 VENDOR_FAULT_SPECS = {}

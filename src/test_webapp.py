@@ -239,7 +239,7 @@ def run_tests(base):
     new_sid = rel_data['sessionId']
     cov = rel_data['pfuCoverage']
     assert cov['1']['vendorKey'] == 'sepe25'
-    assert cov['2']['vendorKey'] == 'gnxk' and cov['2']['pending'] is True
+    assert cov['2']['vendorKey'] == 'gnxk' and cov['2']['pending'] is False
     assert cov['3']['vendorKey'] == 'sungrow'
 
     st, _, raw = req_auth('GET', f'/api/snapshot/{new_sid}')
@@ -259,7 +259,7 @@ def run_tests(base):
     st, _, raw = req_auth('GET', '/api/vendor_faults/gnxk')
     assert st == 200
     vf_data = json.loads(raw)
-    assert vf_data['pending'] is True
+    assert vf_data['pending'] is False
     bits = vf_data['bits']
     for b in bits:
         if b['bit'] == 12:
@@ -277,7 +277,7 @@ def run_tests(base):
     assert ax2_f2['active'][0]['code'] == 'GNXK_12'
 
     st, _, raw = req_auth('DELETE', '/api/vendor_faults/gnxk')
-    assert st == 200 and json.loads(raw)['spec']['pending'] is True
+    assert st == 200 and json.loads(raw)['spec']['pending'] is False
 
     # 6b. 状态字/控制字位表编辑 API（保存 → 解码生效 → 恢复默认）
     st, _, raw = req_auth('GET', '/api/bit_tables')

@@ -152,8 +152,8 @@ def _test_pfu_unit(check):
     check('供应商注册表含 5 家协议',
           {'sepe25', 'sungrow', 'ssb', 'gnxk', 'dqfd'} <= set(specs),
           str(sorted(specs)))
-    check('未补齐定义的家数标注 pending',
-          specs.get('gnxk', {}).get('pending') and specs.get('dqfd', {}).get('pending')
+    check('5家内置供应商均不再标注待定',
+          not specs.get('gnxk', {}).get('pending') and not specs.get('dqfd', {}).get('pending')
           and not specs.get('sepe25', {}).get('pending'),
           str({k: v.get('pending') for k, v in specs.items()}))
 
