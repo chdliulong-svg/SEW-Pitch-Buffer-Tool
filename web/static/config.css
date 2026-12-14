@@ -309,6 +309,16 @@
 .cfg-table tr.bt-undef td{opacity:.55;}
 .cfg-table tr.bt-undef input{font-style:italic;}
 .cfg-table td.bt-valcell input{text-align:center;}
+.cfg-table tr.bt-subhdr td{
+  background:var(--panel2); color:var(--accent); font-size:11px; font-weight:600;
+  text-align:left !important; padding:6px 8px; border-top:1px solid var(--border);
+  border-bottom:1px solid var(--border);
+}
+.bt-manu-tag{
+  display:inline-block; padding:2px 7px; border-radius:4px;
+  font-family:var(--mono); font-size:11px; color:var(--text-dim);
+  background:rgba(127,127,127,.12);
+}
 .cfg-table input, .cfg-table select{
   width:100%; min-width:0; background:var(--panel);
   color:var(--text); border:1px solid transparent;

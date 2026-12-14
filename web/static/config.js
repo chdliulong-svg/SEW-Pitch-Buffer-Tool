@@ -14,6 +14,7 @@ const CS = {
   bitTables: [],
   curBitKey: null,
   bitTable: null,
+  manuTable: null,
   meta: { groups: [], bitTables: [], enumTables: [] },
   mode: 'form', // 'form' | 'json'
   dirty: false,
@@ -821,8 +822,9 @@ function renderSidebar() {
   const bBox = $('bitTableList');
   if (bBox) {
     bBox.innerHTML = '';
-    if ($('bitTableCount')) $('bitTableCount').textContent = String((CS.bitTables || []).length);
-    (CS.bitTables || []).forEach((t) => {
+    const visibleBits = (CS.bitTables || []).filter((t) => t.name !== 'STATUS3_MANUFACTURE');
+    if ($('bitTableCount')) $('bitTableCount').textContent = String(visibleBits.length);
+    visibleBits.forEach((t) => {
       const d = document.createElement('div');
       d.className = 'cfg-item' + (CS.area === 'bit' && t.name === CS.curBitKey ? ' active' : '');
       d.title = `${t.title} (${t.name})${t.usage && t.usage.length ? '\n引用: ' + t.usage.join(', ') : ''}`;
@@ -1648,6 +1650,65 @@ function renderBitTable() {
     tb.appendChild(tr);
   });
 
+  if (bt.name === 'STATUS3_BITS' && CS.manuTable) {
+    const mRows = CS.manuTable.rows || [];
+    const mMatched = mRows.filter((mr) => matchText(kw, [mr.bit, 'Manufacture', mr.desc]));
+    if (!kw || mMatched.length > 0) {
+      const sepTr = document.createElement('tr');
+      sepTr.className = 'bt-subhdr';
+      const sepTd = document.createElement('td');
+      sepTd.colSpan = 3;
+      sepTd.textContent = 'Manufacture 制造商编码 (bit13~15) — 编码值 0~7 ↔ 制造商名称（清空名称即删除，末尾空行可新增）';
+      sepTr.appendChild(sepTd);
+      tb.appendChild(sepTr);
+
+      mMatched.forEach((mrow) => {
+        const mtr = document.createElement('tr');
+        if (!(mrow.desc || '').trim()) mtr.className = 'bt-undef';
+
+        const tdVal = document.createElement('td');
+        tdVal.className = 'bt-valcell';
+        const inpVal = document.createElement('input');
+        inpVal.type = 'number';
+        inpVal.min = '0';
+        inpVal.max = '7';
+        inpVal.step = '1';
+        inpVal.value = String(mrow.bit ?? 0);
+        tdVal.appendChild(inpVal);
+        mtr.appendChild(tdVal);
+
+        const tdTag = document.createElement('td');
+        const tagSpan = document.createElement('span');
+        tagSpan.className = 'bt-manu-tag';
+        tagSpan.textContent = `Manufacture=${mrow.bit ?? 0}`;
+        tdTag.appendChild(tagSpan);
+        mtr.appendChild(tdTag);
+
+        inpVal.addEventListener('input', () => {
+          const n = parseInt(inpVal.value, 10);
+          mrow.bit = Number.isNaN(n) ? '' : n;
+          tagSpan.textContent = `Manufacture=${mrow.bit === '' ? '?' : mrow.bit}`;
+          setDirty(true);
+        });
+
+        const tdName = document.createElement('td');
+        const inpName = document.createElement('input');
+        inpName.value = mrow.desc || '';
+        inpName.placeholder = '新增制造商名称…';
+        inpName.addEventListener('input', () => {
+          mrow.desc = inpName.value;
+          mtr.classList.toggle('bt-undef', !(mrow.desc || '').trim());
+          setDirty(true);
+        });
+        tdName.appendChild(inpName);
+        mtr.appendChild(tdName);
+
+        tb.appendChild(mtr);
+        shown += 1;
+      });
+    }
+  }
+
   if ($('btCount')) {
     const total = isEnum ? `${rows.length} 项` : `${rows.length} 位`;
     $('btCount').textContent = kw ? `${shown} / ${total}` : total;
@@ -1679,10 +1740,22 @@ function renderBitTable() {
 }
 
 async function loadBitTable(name) {
-  const t = await api('/api/bit_tables/' + encodeURIComponent(name));
-  CS.area = 'bit';
-  CS.curBitKey = name;
-  CS.bitTable = t;
+  if (name === 'STATUS3_BITS') {
+    const [t, m] = await Promise.all([
+      api('/api/bit_tables/' + encodeURIComponent(name)),
+      api('/api/bit_tables/STATUS3_MANUFACTURE'),
+    ]);
+    CS.area = 'bit';
+    CS.curBitKey = name;
+    CS.bitTable = t;
+    CS.manuTable = m;
+  } else {
+    const t = await api('/api/bit_tables/' + encodeURIComponent(name));
+    CS.area = 'bit';
+    CS.curBitKey = name;
+    CS.bitTable = t;
+    CS.manuTable = null;
+  }
   setDirty(false);
   renderSidebar();
   renderBitTable();
@@ -1704,6 +1777,22 @@ async function saveCurrentBitTable() {
   });
   CS.bitTables = res.tables || CS.bitTables;
   CS.bitTable = res.table || CS.bitTable;
+  if (CS.curBitKey === 'STATUS3_BITS' && CS.manuTable) {
+    const mRows = (CS.manuTable.rows || [])
+      .map((r) => ({
+        bit: parseInt(r.bit, 10),
+        sym: '',
+        desc: r.desc || '',
+      }))
+      .filter((r) => !Number.isNaN(r.bit));
+    const mres = await api('/api/bit_tables/STATUS3_MANUFACTURE', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rows: mRows }),
+    });
+    CS.bitTables = mres.tables || CS.bitTables;
+    CS.manuTable = mres.table || CS.manuTable;
+  }
   setDirty(false);
   renderSidebar();
   renderBitTable();
@@ -1929,6 +2018,11 @@ if ($('btnBtReset')) {
       });
       CS.bitTables = res.tables || CS.bitTables;
       CS.bitTable = res.table || CS.bitTable;
+      if (CS.curBitKey === 'STATUS3_BITS') {
+        const mres = await api('/api/bit_tables/STATUS3_MANUFACTURE', { method: 'DELETE' });
+        CS.bitTables = mres.tables || CS.bitTables;
+        CS.manuTable = mres.table || CS.manuTable;
+      }
       setDirty(false);
       renderSidebar();
       renderBitTable();
