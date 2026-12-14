@@ -352,27 +352,41 @@
         <div class="cfg-table-wrap cfg-table-tall" id="wrapVf">
           <table class="cfg-table cfg-table-fixed" id="tblVendorBits">
             <colgroup>
-              <col style="width:62px">
+              <col style="width:42px">
+              <col style="width:68px">
+              <col style="width:96px">
               <col style="width:126px">
               <col style="width:210px">
-              <col style="width:210px">
-              <col style="width:150px">
-              <col style="width:110px">
+              <col style="width:200px">
+              <col style="width:140px">
             </colgroup>
             <thead>
-              <tr>
-                <th rowspan="2" class="vf-bit-th">Bit 位</th>
-                <th colspan="2" class="vf-grp-head vf-grp-l">B31=1, B30=0（L 帧）</th>
-                <th class="vf-grp-head vf-grp-h">B31=0, B30=1（H 帧）</th>
-                <th class="vf-grp-head vf-grp-num">B31=1, B30=1（数值帧）</th>
-                <th class="vf-grp-head vf-grp-rsv">B31=0, B30=0（备用帧）</th>
+              <tr class="vf-hdr-top">
+                <th colspan="2" class="vf-center">位</th>
+                <th colspan="5" class="vf-center">说明（B30 / B31 标志位组合）</th>
+              </tr>
+              <tr class="vf-hdr-b30">
+                <th rowspan="2" class="vf-grp-lbl">标识位</th>
+                <th class="vf-bitname">Bit30</th>
+                <th class="vf-flag-cell vf-rsv">0</th>
+                <th colspan="2" class="vf-flag-cell vf-l">0</th>
+                <th class="vf-flag-cell vf-h">1</th>
+                <th class="vf-flag-cell vf-num">1</th>
+              </tr>
+              <tr class="vf-hdr-b31">
+                <th class="vf-bitname">Bit31</th>
+                <th class="vf-flag-cell vf-rsv">0</th>
+                <th class="vf-flag-cell vf-l" colspan="2">1</th>
+                <th class="vf-flag-cell vf-h">0</th>
+                <th class="vf-flag-cell vf-num">1</th>
               </tr>
               <tr class="vf-subhead">
-                <th>故障代码</th>
-                <th>故障名称</th>
-                <th>独立故障定义</th>
-                <th>数值含义</th>
-                <th>说明</th>
+                <th colspan="2" class="vf-center">故障位</th>
+                <th class="vf-center vf-rsv">备用帧</th>
+                <th class="vf-l">故障代码</th>
+                <th class="vf-l">故障名称</th>
+                <th class="vf-h">H 帧定义</th>
+                <th class="vf-num">数值帧</th>
               </tr>
             </thead>
             <tbody></tbody>

@@ -1415,30 +1415,41 @@ function renderVendorForm() {
   const bits = sp.bits || (sp.bits = []);
   const hMap = new Map((sp.h_bits || []).map((h) => [Number(h.bit), h]));
   const kw = CS.filter.vf;
-  let shown = 0;
-
-  bits.forEach((row) => {
+  const faultRows = bits.filter((row) => Number(row.bit) <= 29);
+  const matched = faultRows.filter((row) => {
     const hRow = hMap.get(Number(row.bit));
-    if (!matchText(kw, [row.bit, row.code, row.desc, hRow && hRow.code, hRow && hRow.desc])) return;
-    shown += 1;
+    return matchText(kw, [row.bit, `Bit${row.bit}`, row.code, row.desc, hRow && hRow.code, hRow && hRow.desc]);
+  });
+  const shown = matched.length;
+
+  matched.forEach((row, idx) => {
+    const hRow = hMap.get(Number(row.bit));
     const tr = document.createElement('tr');
     const bNum = Number(row.bit);
 
+    if (idx === 0) {
+      const tdGrp = document.createElement('td');
+      tdGrp.className = 'vf-rowgrp';
+      tdGrp.rowSpan = shown;
+      tdGrp.textContent = '故障位';
+      tr.appendChild(tdGrp);
+    }
+
     const tdBit = document.createElement('td');
-    tdBit.className = 'cfg-bitcell vf-bitcell';
-    tdBit.textContent = String(row.bit).padStart(2, '0');
-    if (bNum <= 29 && sp.frame_mode === 'l16h14') {
+    tdBit.className = 'vf-bitcell';
+    tdBit.textContent = `Bit${bNum}`;
+    if (sp.frame_mode === 'l16h14') {
       const seg = document.createElement('span');
       seg.className = 'vf-seg-tag';
       seg.textContent = calcBitSegment(row.bit);
       tdBit.appendChild(seg);
-    } else if (bNum === 30 || bNum === 31) {
-      const seg = document.createElement('span');
-      seg.className = 'vf-seg-tag';
-      seg.textContent = '标识';
-      tdBit.appendChild(seg);
     }
     tr.appendChild(tdBit);
+
+    const tdRsv = document.createElement('td');
+    tdRsv.className = 'vf-cell-ro';
+    tdRsv.textContent = '备用';
+    tr.appendChild(tdRsv);
 
     const tdCode = document.createElement('td');
     const inpCode = document.createElement('input');
@@ -1458,13 +1469,7 @@ function renderVendorForm() {
 
     const tdH = document.createElement('td');
     tdH.className = 'vf-cell-ro';
-    if (bNum === 30) {
-      tdH.classList.add('vf-flag');
-      tdH.textContent = 'B30 = 1（帧标识）';
-    } else if (bNum === 31) {
-      tdH.classList.add('vf-flag');
-      tdH.textContent = 'B31 = 0（帧标识）';
-    } else if (hRow) {
+    if (hRow) {
       tdH.classList.add('vf-has-h');
       const codeEl = document.createElement('code');
       codeEl.className = 'vf-hcode';
@@ -1473,45 +1478,22 @@ function renderVendorForm() {
       tdH.appendChild(document.createTextNode(hRow.desc || ''));
       tdH.title = `${hRow.code || ''} ${hRow.desc || ''}`.trim();
     } else if (sp.frame_mode === 'l16h14') {
-      tdH.textContent = '—（H段已并入 L 帧 bit16~29）';
+      tdH.textContent = '—（H段在 L 帧 bit16~29）';
     } else {
-      tdH.textContent = '—（不承载故障位）';
+      tdH.textContent = '—';
     }
     tr.appendChild(tdH);
 
     const tdNum = document.createElement('td');
     tdNum.className = 'vf-cell-ro';
-    if (bNum === 30) {
-      tdNum.classList.add('vf-flag');
-      tdNum.textContent = 'B30 = 1（帧标识）';
-    } else if (bNum === 31) {
-      tdNum.classList.add('vf-flag');
-      tdNum.textContent = 'B31 = 1（帧标识）';
-    } else if (bNum <= 15) {
-      tdNum.textContent = '容量数值 (0~100)';
-    } else {
-      tdNum.textContent = '湿度数值 (0~100)';
-    }
+    tdNum.textContent = bNum <= 15 ? '容量数值 (0~100)' : '湿度数值 (0~100)';
     tr.appendChild(tdNum);
-
-    const tdRsv = document.createElement('td');
-    tdRsv.className = 'vf-cell-ro';
-    if (bNum === 30) {
-      tdRsv.classList.add('vf-flag');
-      tdRsv.textContent = 'B30 = 0';
-    } else if (bNum === 31) {
-      tdRsv.classList.add('vf-flag');
-      tdRsv.textContent = 'B31 = 0';
-    } else {
-      tdRsv.textContent = '备用（不承载）';
-    }
-    tr.appendChild(tdRsv);
 
     tb.appendChild(tr);
   });
 
   if ($('vfCount')) {
-    $('vfCount').textContent = kw ? `${shown} / ${bits.length} 行` : `${bits.length} 行`;
+    $('vfCount').textContent = kw ? `${shown} / ${faultRows.length} 行` : `${faultRows.length} 位 + B30/B31`;
   }
   if ($('vfEmpty')) $('vfEmpty').hidden = !(kw && shown === 0);
 
