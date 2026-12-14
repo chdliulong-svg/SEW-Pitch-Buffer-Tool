@@ -314,10 +314,15 @@
   text-align:left !important; padding:6px 8px; border-top:1px solid var(--border);
   border-bottom:1px solid var(--border);
 }
-.bt-manu-tag{
-  display:inline-block; padding:2px 7px; border-radius:4px;
+.bt-manu-bits{display:inline-flex; align-items:center; gap:4px;}
+.bt-manu-bit{
+  display:inline-block; padding:1px 6px; border-radius:4px;
   font-family:var(--mono); font-size:11px; color:var(--text-dim);
-  background:rgba(127,127,127,.12);
+  background:rgba(127,127,127,.12); border:1px solid transparent;
+}
+.bt-manu-bit.on{
+  color:var(--accent); background:rgba(47,129,247,.14);
+  border-color:rgba(47,129,247,.32); font-weight:600;
 }
 .cfg-table input, .cfg-table select{
   width:100%; min-width:0; background:var(--panel);

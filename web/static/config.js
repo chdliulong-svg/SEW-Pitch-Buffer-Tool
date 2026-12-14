@@ -1658,9 +1658,23 @@ function renderBitTable() {
       sepTr.className = 'bt-subhdr';
       const sepTd = document.createElement('td');
       sepTd.colSpan = 3;
-      sepTd.textContent = 'Manufacture 制造商编码 (bit13~15) — 编码值 0~7 ↔ 制造商名称（清空名称即删除，末尾空行可新增）';
+      sepTd.textContent = 'Manufacture 制造商编码 (bit13~15) — 编码值 0~7 ↔ bit15/bit14/bit13 三位组合 ↔ 制造商名称';
       sepTr.appendChild(sepTd);
       tb.appendChild(sepTr);
+
+      const renderManuBits = (wrap, rawVal) => {
+        const n = parseInt(rawVal, 10);
+        const valid = !Number.isNaN(n) && n >= 0 && n <= 7;
+        wrap.innerHTML = '';
+        [15, 14, 13].forEach((bIdx, i) => {
+          const bitVal = valid ? ((n >> (2 - i)) & 1) : '?';
+          const pill = document.createElement('span');
+          pill.className = 'bt-manu-bit' + (bitVal === 1 ? ' on' : '');
+          pill.textContent = `B${bIdx}:${bitVal}`;
+          pill.title = `bit${bIdx} (Manufacture_${2 - i}) = ${bitVal}`;
+          wrap.appendChild(pill);
+        });
+      };
 
       mMatched.forEach((mrow) => {
         const mtr = document.createElement('tr');
@@ -1678,16 +1692,16 @@ function renderBitTable() {
         mtr.appendChild(tdVal);
 
         const tdTag = document.createElement('td');
-        const tagSpan = document.createElement('span');
-        tagSpan.className = 'bt-manu-tag';
-        tagSpan.textContent = `Manufacture=${mrow.bit ?? 0}`;
-        tdTag.appendChild(tagSpan);
+        const bitsWrap = document.createElement('span');
+        bitsWrap.className = 'bt-manu-bits';
+        renderManuBits(bitsWrap, mrow.bit ?? 0);
+        tdTag.appendChild(bitsWrap);
         mtr.appendChild(tdTag);
 
         inpVal.addEventListener('input', () => {
           const n = parseInt(inpVal.value, 10);
           mrow.bit = Number.isNaN(n) ? '' : n;
-          tagSpan.textContent = `Manufacture=${mrow.bit === '' ? '?' : mrow.bit}`;
+          renderManuBits(bitsWrap, mrow.bit);
           setDirty(true);
         });
 
