@@ -283,8 +283,8 @@ def run_tests(base):
     st, _, raw = req_auth('GET', '/api/bit_tables')
     assert st == 200
     bt_list = json.loads(raw)['tables']
-    assert len(bt_list) == 8, f'期望 8 张位表，实际 {len(bt_list)}'
-    assert all(t['kind'] == 'bit' for t in bt_list), '不应残留枚举表'
+    assert len(bt_list) == 9, f'期望 9 张位表/枚举表，实际 {len(bt_list)}'
+    assert any(t['name'] == 'STATUS3_MANUFACTURE' and t['kind'] == 'enum' for t in bt_list), '应包含 STATUS3_MANUFACTURE 枚举表'
     assert not any(t['name'] == 'DRIVE_STATE_ENUM' for t in bt_list), '无协议依据的枚举表应已删除'
     assert next(t for t in bt_list if t['name'] == 'STATUS2_BITS')['customized'] is False
 

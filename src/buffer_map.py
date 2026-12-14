@@ -480,8 +480,7 @@ def word_active_bits(word, bit_table):
 def manufacture_code(val):
     """PitchStatus3 bit13-15 制造商编码"""
     m = (int(val) >> 13) & 0x7
-    return {0: '电力电子', 1: '阳光电源', 2: 'SSB', 3: '国能信控',
-            4: '电气风电'}.get(m, '未知(%d)' % m)
+    return ENUM_TABLES.get('STATUS3_MANUFACTURE', MANUFACTURE_ENUM).get(m, '未知(%d)' % m)
 
 
 # ============================================================
@@ -649,8 +648,19 @@ BIT_TABLES = {
     'CTRLWORD3_BITS': CTRLWORD3_BITS,
 }
 
-# 枚举表注册表（当前无内置枚举表；保留结构以便后续扩展）
-ENUM_TABLES = {}
+# PitchStatus3 bit13-15 制造商编码枚举
+MANUFACTURE_ENUM = {
+    0: '电力电子',
+    1: '阳光电源',
+    2: 'SSB',
+    3: '国能信控',
+    4: '电气风电',
+}
+
+# 枚举表注册表（支持 bit_tables_io 持久化覆盖）
+ENUM_TABLES = {
+    'STATUS3_MANUFACTURE': MANUFACTURE_ENUM,
+}
 
 GROUP_LABEL = {
     'analog':   '模拟量(主控已解析)',
