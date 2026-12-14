@@ -1669,7 +1669,7 @@ function renderBitTable() {
       thCode.textContent = '编码值';
       const thBits = document.createElement('td');
       thBits.className = 'bt-manu-gridcell';
-      thBits.innerHTML = '<span class="bt-manu-grid bt-manu-hdr"><span>bit13</span><span>bit14</span><span>bit15</span></span>';
+      thBits.innerHTML = '<span class="bt-manu-grid bt-manu-hdr"><span>bit15</span><span>bit14</span><span>bit13</span></span>';
       const thName = document.createElement('td');
       thName.textContent = '制造商名称';
       sepTr.appendChild(thCode);
@@ -1681,12 +1681,12 @@ function renderBitTable() {
         const n = parseInt(rawVal, 10);
         const valid = !Number.isNaN(n) && n >= 0 && n <= 7;
         wrap.innerHTML = '';
-        [13, 14, 15].forEach((bIdx, i) => {
-          const bitVal = valid ? ((n >> i) & 1) : '?';
+        [15, 14, 13].forEach((bIdx, i) => {
+          const bitVal = valid ? ((n >> (2 - i)) & 1) : '?';
           const cell = document.createElement('span');
           cell.className = 'bt-manu-cell' + (bitVal === 1 ? ' on' : '');
           cell.textContent = String(bitVal);
-          cell.title = `bit${bIdx} (Manufacture_${i}) = ${bitVal}`;
+          cell.title = `bit${bIdx} (Manufacture_${2 - i}) = ${bitVal}`;
           wrap.appendChild(cell);
         });
       };
