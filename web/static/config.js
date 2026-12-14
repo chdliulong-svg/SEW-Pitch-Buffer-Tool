@@ -1654,25 +1654,40 @@ function renderBitTable() {
     const mRows = CS.manuTable.rows || [];
     const mMatched = mRows.filter((mr) => matchText(kw, [mr.bit, 'Manufacture', mr.desc]));
     if (!kw || mMatched.length > 0) {
+      const titleTr = document.createElement('tr');
+      titleTr.className = 'bt-subhdr-title';
+      const titleTd = document.createElement('td');
+      titleTd.colSpan = 3;
+      titleTd.textContent = 'Manufacture 制造商编码 (bit13~15)';
+      titleTr.appendChild(titleTd);
+      tb.appendChild(titleTr);
+
       const sepTr = document.createElement('tr');
       sepTr.className = 'bt-subhdr';
-      const sepTd = document.createElement('td');
-      sepTd.colSpan = 3;
-      sepTd.textContent = 'Manufacture 制造商编码 (bit13~15) — 编码值 0~7 ↔ bit15/bit14/bit13 三位组合 ↔ 制造商名称';
-      sepTr.appendChild(sepTd);
+      const thCode = document.createElement('td');
+      thCode.className = 'bt-subhdr-c';
+      thCode.textContent = '编码值';
+      const thBits = document.createElement('td');
+      thBits.className = 'bt-manu-gridcell';
+      thBits.innerHTML = '<span class="bt-manu-grid bt-manu-hdr"><span>bit13</span><span>bit14</span><span>bit15</span></span>';
+      const thName = document.createElement('td');
+      thName.textContent = '制造商名称';
+      sepTr.appendChild(thCode);
+      sepTr.appendChild(thBits);
+      sepTr.appendChild(thName);
       tb.appendChild(sepTr);
 
       const renderManuBits = (wrap, rawVal) => {
         const n = parseInt(rawVal, 10);
         const valid = !Number.isNaN(n) && n >= 0 && n <= 7;
         wrap.innerHTML = '';
-        [15, 14, 13].forEach((bIdx, i) => {
-          const bitVal = valid ? ((n >> (2 - i)) & 1) : '?';
-          const pill = document.createElement('span');
-          pill.className = 'bt-manu-bit' + (bitVal === 1 ? ' on' : '');
-          pill.textContent = `B${bIdx}:${bitVal}`;
-          pill.title = `bit${bIdx} (Manufacture_${2 - i}) = ${bitVal}`;
-          wrap.appendChild(pill);
+        [13, 14, 15].forEach((bIdx, i) => {
+          const bitVal = valid ? ((n >> i) & 1) : '?';
+          const cell = document.createElement('span');
+          cell.className = 'bt-manu-cell' + (bitVal === 1 ? ' on' : '');
+          cell.textContent = String(bitVal);
+          cell.title = `bit${bIdx} (Manufacture_${i}) = ${bitVal}`;
+          wrap.appendChild(cell);
         });
       };
 
@@ -1692,8 +1707,9 @@ function renderBitTable() {
         mtr.appendChild(tdVal);
 
         const tdTag = document.createElement('td');
+        tdTag.className = 'bt-manu-gridcell';
         const bitsWrap = document.createElement('span');
-        bitsWrap.className = 'bt-manu-bits';
+        bitsWrap.className = 'bt-manu-grid';
         renderManuBits(bitsWrap, mrow.bit ?? 0);
         tdTag.appendChild(bitsWrap);
         mtr.appendChild(tdTag);
