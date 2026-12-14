@@ -1719,7 +1719,7 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
           shape: step ? 'hv' : 'linear',
         },
         marker: { size: 5, color: color, symbol: step ? 'square' : 'circle' },
-        connectgaps: false,
+        connectgaps: true,
       };
       if (nSub > 1) {
         trace.xaxis = xPlotlyId;
