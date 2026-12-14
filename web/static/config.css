@@ -124,6 +124,10 @@
   background:var(--panel); border-bottom:1px solid var(--border); flex-shrink:0;
 }
 .cfg-mode-tabs{display:flex; gap:4px;}
+.cfg-mode-tabs[hidden]{display:none !important;}
+.cfg-vf-toolbar{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+.cfg-vf-toolbar[hidden]{display:none !important;}
+#paneVendorFault{padding:8px 14px 12px;}
 .cfg-tab{
   background:transparent; color:var(--text-dim); border:1px solid var(--border);
   border-radius:4px; padding:5px 12px; font-size:12px; cursor:pointer;

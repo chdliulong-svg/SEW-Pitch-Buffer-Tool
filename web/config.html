@@ -7,7 +7,7 @@
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <script>try{var _t=localStorage.getItem('pitch_theme_v1');document.documentElement.dataset.theme=(_t==='dark'||_t==='light')?_t:'light';}catch(e){}</script>
 <link rel="stylesheet" href="/static/app.css?v=20261213a">
-<link rel="stylesheet" href="/static/config.css?v=20261214b">
+<link rel="stylesheet" href="/static/config.css?v=20261214c">
 </head>
 <body>
 
@@ -96,6 +96,13 @@
       <div class="cfg-mode-tabs">
         <button type="button" class="cfg-tab active" data-mode="form">可视化表格编辑</button>
         <button type="button" class="cfg-tab" data-mode="json">JSON 源码编辑</button>
+      </div>
+      <div class="cfg-vf-toolbar" id="vfToolbarHead" hidden>
+        <span class="cfg-card-title">故障位解析表</span>
+        <span class="cfg-badge-pill" id="vfStatusBadge">—</span>
+        <input type="search" class="cfg-filter" id="filterVfBits" placeholder="筛选代码 / 名称 / Bit…" autocomplete="off">
+        <span class="cfg-rowcount" id="vfCount">0 行</span>
+        <button type="button" class="btn tiny danger" id="btnVfReset">↺ 恢复默认</button>
       </div>
       <div class="cfg-toolbar-spacer"></div>
       <span class="cfg-dirty" id="dirtyHint" hidden>● 有未保存修改</span>
@@ -339,17 +346,7 @@
 
     <!-- 供应商故障字解析编辑 -->
     <div class="cfg-pane" id="paneVendorFault">
-      <div class="cfg-card">
-        <div class="cfg-card-head">
-          <span class="cfg-card-title">故障位解析表 <span class="cfg-sub">Bit 位 ↔ 代码 / 名称（未使用的位写「预留」）</span></span>
-          <div class="cfg-card-ops">
-            <span class="cfg-badge-pill" id="vfStatusBadge">—</span>
-            <input type="search" class="cfg-filter" id="filterVfBits" placeholder="筛选代码 / 名称 / Bit…" autocomplete="off">
-            <span class="cfg-rowcount" id="vfCount">0 行</span>
-            <button type="button" class="btn tiny danger" id="btnVfReset">↺ 恢复默认</button>
-          </div>
-        </div>
-        <div class="cfg-table-wrap cfg-table-tall" id="wrapVf">
+      <div class="cfg-table-wrap cfg-table-tall" id="wrapVf">
           <table class="cfg-table cfg-table-fixed" id="tblVendorBits">
             <colgroup>
               <col style="width:42px">
@@ -391,10 +388,9 @@
             </thead>
             <tbody></tbody>
           </table>
-          <div class="cfg-empty" id="vfEmpty" hidden>没有匹配的位定义</div>
-        </div>
-        <div class="cfg-hnote" id="vfHNote" hidden></div>
+        <div class="cfg-empty" id="vfEmpty" hidden>没有匹配的位定义</div>
       </div>
+      <div class="cfg-hnote" id="vfHNote" hidden></div>
     </div>
 
     <!-- 状态字 / 控制字位表编辑 -->
