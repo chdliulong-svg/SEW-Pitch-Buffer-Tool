@@ -137,7 +137,18 @@ body.desktop-shell{border:1px solid var(--border-strong);}
 .file-pop-act:hover{background:var(--panel2); border-color:var(--border); color:var(--text-strong);}
 .file-pop-act.del:hover{background:var(--danger); border-color:var(--danger); color:#fff;}
 .logo{color:var(--accent); font-size:18px;}
+.logo-wrap{position:relative; display:inline-flex; align-items:center; cursor:pointer;}
 .brand img.logo{border-radius:4px; display:block; flex-shrink:0;}
+.logo-zoom-pop{
+  position:absolute; left:0; top:calc(100% + 10px); z-index:1200;
+  padding:10px; border-radius:12px;
+  background:var(--panel); border:1px solid var(--border-strong); box-shadow:var(--shadow);
+  pointer-events:none; opacity:0; visibility:hidden;
+  transform:translateY(-4px) scale(.92); transform-origin:top left;
+  transition:opacity .16s ease, transform .18s cubic-bezier(.2,.8,.2,1), visibility .16s;
+}
+.logo-zoom-pop img{display:block; width:144px; height:144px; border-radius:10px;}
+.logo-wrap:hover .logo-zoom-pop{opacity:1; visibility:visible; transform:translateY(0) scale(1);}
 .brand>span:nth-child(2){font-size:15px; font-weight:600; letter-spacing:.3px;}
 .ver-badge{
   font:600 11px/1.2 var(--mono); color:#9ec5ff;
