@@ -16,7 +16,6 @@
   display:flex; flex-direction:column; min-height:0;
   border-bottom:1px solid var(--border);
 }
-.cfg-side-section:last-of-type{border-bottom:none;}
 .cfg-side-grow{flex:1 1 0; min-height:200px;}
 .cfg-side-fixed{flex:0 0 auto;}
 .cfg-list-bit{max-height:336px;}
@@ -106,6 +105,7 @@
   padding:14px 10px; text-align:center; font-size:12px; color:var(--text-dim);
 }
 .cfg-side-foot{
+  margin-top:auto;
   padding:9px 12px; border-top:1px solid var(--border);
   background:var(--panel2); flex-shrink:0;
 }
