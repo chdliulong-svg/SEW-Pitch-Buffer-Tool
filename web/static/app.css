@@ -371,7 +371,6 @@ body.desktop-shell{border:1px solid var(--border-strong);}
 .tab:hover{color:var(--text);}
 .tab.active{color:var(--accent); border-bottom-color:var(--accent);}
 .tab-spacer{flex:1;}
-.cursor-time{font-family:var(--mono); font-size:11px; color:var(--text-dim); padding-right:8px;}
 
 /* 上方总览区占比可伸缩：内容多时占更多高度，但始终给绘图区留出空间。
    原先固定 max-height:290px，在小窗口下会把"驱动器故障字"整块切掉。 */
