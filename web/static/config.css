@@ -238,7 +238,7 @@
 #tblGroupsAxis, #tblGroupsGlob{width:auto; min-width:678px;}
 #tblAxisProto, #tblAxisNonProto,
 #tblGlobProto, #tblGlobNonProto{min-width:1072px;}
-#tblVendorBits{min-width:780px;}
+#tblVendorBits{min-width:1100px;}
 #tblVendorBits thead{position:sticky; top:0; z-index:3;}
 #tblVendorBits thead th{
   position:static;

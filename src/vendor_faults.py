@@ -212,7 +212,7 @@ _VENDOR_LOCK = threading.Lock()
 _CUSTOM_OVERRIDES = {}
 
 
-def _build_spec(name, frame_mode, all_map, pending=None, h_map=None):
+def _build_spec(name, frame_mode, all_map, pending=None, h_map=None, frames=None):
     all_clean = {}
     for b, tup in (all_map or {}).items():
         bit = int(b)
@@ -227,6 +227,23 @@ def _build_spec(name, frame_mode, all_map, pending=None, h_map=None):
     else:
         l_bits = dict(all_clean)
         h_bits = {}             # 无独立 H 帧：H 帧不承载故障位（协议表 A.2/A.3）
+    frames_clean = {
+        '00': {},
+        '01': dict(all_clean),
+        '10': dict(h_bits),
+        '11': {},
+    }
+    if isinstance(frames, dict):
+        for fk in ('00', '01', '10', '11'):
+            fmap = frames.get(fk)
+            if isinstance(fmap, dict):
+                frames_clean[fk] = {
+                    int(b): (str(t[0]), str(t[1]), str(t[2]))
+                    for b, t in fmap.items()
+                    if 0 <= int(b) <= FAULT_BIT_MAX
+                }
+        if frames_clean['10']:
+            h_bits = dict(frames_clean['10'])
     valid = {b: v for b, v in all_clean.items() if v[2] != 'reserved'}
     if pending is None:
         has_named = any(v[2] in ('trip', 'alarm') and v[1].strip() for v in valid.values())
@@ -239,7 +256,8 @@ def _build_spec(name, frame_mode, all_map, pending=None, h_map=None):
         'valid': valid,
         'l_bits': l_bits,
         'h_bits': h_bits,
-        'h_map_sep': h_map is not None,
+        'h_map_sep': (h_map is not None) or bool(frames_clean['10']),
+        'frames': frames_clean,
     }
 
 
@@ -291,7 +309,32 @@ def _reload_vendor_specs():
                     _CUSTOM_OVERRIDES[k] = True
                     _bh = _BUILTIN_VENDOR_FAULT_SPECS.get(k)
                     _hm = _bh['h_bits'] if (_bh and _bh.get('h_map_sep')) else None
-                    VENDOR_FAULT_SPECS[k] = _build_spec(nm, fm, all_map, h_map=_hm)
+                    _frames = None
+                    if isinstance(item.get('frames'), dict):
+                        _frames = {}
+                        for fk in ('00', '01', '10', '11'):
+                            frows = item['frames'].get(fk)
+                            if not isinstance(frows, list):
+                                continue
+                            fmap = {}
+                            for row in frows:
+                                try:
+                                    b = int(row['bit'])
+                                except (KeyError, TypeError, ValueError):
+                                    continue
+                                if b < 0 or b > FAULT_BIT_MAX:
+                                    continue
+                                fcode = str(row.get('code') or '').strip()
+                                fdesc = str(row.get('desc') or '').strip()
+                                flevel = str(row.get('level') or ('reserved' if not fcode and not fdesc else 'trip')).strip()
+                                if flevel not in ('trip', 'alarm', 'bit', 'reserved'):
+                                    flevel = 'trip'
+                                if fcode or fdesc:
+                                    fmap[b] = (fcode, fdesc, flevel)
+                            _frames[fk] = fmap
+                        if _frames.get('10'):
+                            _hm = _frames['10']
+                    VENDOR_FAULT_SPECS[k] = _build_spec(nm, fm, all_map, h_map=_hm, frames=_frames)
         except Exception:
             pass
 
@@ -315,11 +358,25 @@ def export_vendor_spec(key):
                 'desc': desc,
                 'level': level,
             })
-        # 独立 H 帧承载的位（SSB）：与 L 帧同位号复用，只读展示，不进扁平位表
+        # 独立 H 帧承载的位（SSB）：与 L 帧同位号复用，兼容旧字段
         h_bits = []
         if sp.get('h_map_sep'):
             for b, (code, desc, level) in sorted(sp.get('h_bits', {}).items()):
                 h_bits.append({'bit': int(b), 'code': code, 'desc': desc, 'level': level})
+        frames_out = {}
+        sp_frames = sp.get('frames') or {}
+        for fk in ('00', '01', '10', '11'):
+            fmap = sp_frames.get(fk) or {}
+            flist = []
+            for b in range(BIT_MIN, FAULT_BIT_MAX + 1):
+                if b in fmap:
+                    fc, fd, fl = fmap[b]
+                elif fk == '01':
+                    fc, fd, fl = ('Bit%02d' % b, '预留', 'reserved')
+                else:
+                    fc, fd, fl = ('', '', 'reserved')
+                flist.append({'bit': b, 'code': fc, 'desc': fd, 'level': fl})
+            frames_out[fk] = flist
         return {
             'key': key,
             'name': sp['name'],
@@ -329,6 +386,7 @@ def export_vendor_spec(key):
             'is_customized': key in _CUSTOM_OVERRIDES,
             'bits': bits,
             'h_bits': h_bits,
+            'frames': frames_out,
         }
 
 
@@ -373,7 +431,7 @@ def _read_overrides_file():
     return {}
 
 
-def save_vendor_spec(key, name, frame_mode, bits):
+def save_vendor_spec(key, name, frame_mode, bits, frames=None):
     """保存或更新供应商故障字解析表，并持久化到 resources/vendor_faults.json。"""
     clean_key = (key or '').strip()
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', clean_key):
@@ -399,13 +457,37 @@ def save_vendor_spec(key, name, frame_mode, bits):
         norm_bits.append({'bit': b, 'code': code, 'desc': desc, 'level': level})
     norm_bits.sort(key=lambda r: r['bit'])
 
+    norm_frames = None
+    if isinstance(frames, dict):
+        norm_frames = {}
+        for fk in ('00', '01', '10', '11'):
+            flist = []
+            fseen = set()
+            for row in (frames.get(fk) or []):
+                b = int(row['bit'])
+                if b < 0 or b > FAULT_BIT_MAX or b in fseen:
+                    continue
+                fseen.add(b)
+                fc = str(row.get('code') or '').strip()
+                fd = str(row.get('desc') or '').strip()
+                fl = str(row.get('level') or ('reserved' if not fc and not fd else 'trip')).strip()
+                if fl not in ('trip', 'alarm', 'bit', 'reserved'):
+                    fl = 'trip'
+                if fc or fd:
+                    flist.append({'bit': b, 'code': fc, 'desc': fd, 'level': fl})
+            flist.sort(key=lambda r: r['bit'])
+            norm_frames[fk] = flist
+
     with _VENDOR_LOCK:
         data = _read_overrides_file()
-        data[clean_key] = {
+        entry = {
             'name': clean_name,
             'frame_mode': fm,
             'bits': norm_bits,
         }
+        if norm_frames is not None:
+            entry['frames'] = norm_frames
+        data[clean_key] = entry
         _write_overrides_file(data)
         _reload_vendor_specs()
     return export_vendor_spec(clean_key)

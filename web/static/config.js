@@ -1392,6 +1392,33 @@ function deriveLevel(row) {
   return 'trip';
 }
 
+function ensureVendorFrames(sp) {
+  if (!sp.frames) sp.frames = {};
+  const bitsByNum = new Map((sp.bits || []).map((r) => [Number(r.bit), r]));
+  const hByNum = new Map((sp.h_bits || []).map((r) => [Number(r.bit), r]));
+  ['00', '01', '10', '11'].forEach((fk) => {
+    const existing = new Map((sp.frames[fk] || []).map((r) => [Number(r.bit), r]));
+    const list = [];
+    for (let b = 0; b <= 29; b++) {
+      let cell = existing.get(b);
+      if (!cell) {
+        if (fk === '01' && bitsByNum.has(b)) {
+          const src = bitsByNum.get(b);
+          cell = { bit: b, code: src.code ?? '', desc: src.desc ?? '', level: src.level || 'reserved' };
+        } else if (fk === '10' && hByNum.has(b)) {
+          const src = hByNum.get(b);
+          cell = { bit: b, code: src.code ?? '', desc: src.desc ?? '', level: src.level || 'trip' };
+        } else {
+          cell = { bit: b, code: '', desc: '', level: 'reserved' };
+        }
+      }
+      list.push(cell);
+    }
+    sp.frames[fk] = list;
+  });
+  return sp.frames;
+}
+
 function renderVendorForm() {
   const sp = CS.vendorSpec;
   if (!sp) return;
@@ -1415,19 +1442,26 @@ function renderVendorForm() {
   const tb = $('tblVendorBits').querySelector('tbody');
   tb.innerHTML = '';
   const bits = sp.bits || (sp.bits = []);
-  const hMap = new Map((sp.h_bits || []).map((h) => [Number(h.bit), h]));
+  const bitsByNum = new Map(bits.map((r) => [Number(r.bit), r]));
+  const frames = ensureVendorFrames(sp);
+  const frameKeys = ['00', '01', '10', '11'];
+  const frameMaps = Object.fromEntries(
+    frameKeys.map((fk) => [fk, new Map(frames[fk].map((r) => [Number(r.bit), r]))])
+  );
   const kw = CS.filter.vf;
-  const faultRows = bits.filter((row) => Number(row.bit) <= 29);
-  const matched = faultRows.filter((row) => {
-    const hRow = hMap.get(Number(row.bit));
-    return matchText(kw, [row.bit, `Bit${row.bit}`, row.code, row.desc, hRow && hRow.code, hRow && hRow.desc]);
-  });
-  const shown = matched.length;
+  const matchedBits = [];
+  for (let b = 0; b <= 29; b++) {
+    const parts = [b, `Bit${b}`];
+    frameKeys.forEach((fk) => {
+      const c = frameMaps[fk].get(b);
+      if (c) parts.push(c.code, c.desc);
+    });
+    if (matchText(kw, parts)) matchedBits.push(b);
+  }
+  const shown = matchedBits.length;
 
-  matched.forEach((row, idx) => {
-    const hRow = hMap.get(Number(row.bit));
+  matchedBits.forEach((bNum, idx) => {
     const tr = document.createElement('tr');
-    const bNum = Number(row.bit);
 
     if (idx === 0) {
       const tdGrp = document.createElement('td');
@@ -1443,59 +1477,43 @@ function renderVendorForm() {
     if (sp.frame_mode === 'l16h14') {
       const seg = document.createElement('span');
       seg.className = 'vf-seg-tag';
-      seg.textContent = calcBitSegment(row.bit);
+      seg.textContent = calcBitSegment(bNum);
       tdBit.appendChild(seg);
     }
     tr.appendChild(tdBit);
 
-    const tdRsv = document.createElement('td');
-    tdRsv.className = 'vf-cell-ro';
-    tdRsv.textContent = '备用';
-    tr.appendChild(tdRsv);
+    frameKeys.forEach((fk) => {
+      const cell = frameMaps[fk].get(bNum);
+      const tdCode = document.createElement('td');
+      const inpCode = document.createElement('input');
+      inpCode.value = cell.code ?? '';
+      inpCode.placeholder = '故障码';
+      inpCode.addEventListener('input', () => {
+        cell.code = inpCode.value;
+        if (fk === '01' && bitsByNum.has(bNum)) bitsByNum.get(bNum).code = inpCode.value;
+        setDirty(true);
+      });
+      tdCode.appendChild(inpCode);
+      tr.appendChild(tdCode);
 
-    const tdCode = document.createElement('td');
-    const inpCode = document.createElement('input');
-    inpCode.value = row.code ?? '';
-    inpCode.placeholder = '如 L0001 / SPD_B00';
-    inpCode.addEventListener('input', () => { row.code = inpCode.value; setDirty(true); });
-    tdCode.appendChild(inpCode);
-    tr.appendChild(tdCode);
-
-    const tdDesc = document.createElement('td');
-    const inpDesc = document.createElement('input');
-    inpDesc.value = row.desc ?? '';
-    inpDesc.placeholder = '未使用的位写「预留」';
-    inpDesc.addEventListener('input', () => { row.desc = inpDesc.value; setDirty(true); });
-    tdDesc.appendChild(inpDesc);
-    tr.appendChild(tdDesc);
-
-    const tdH = document.createElement('td');
-    tdH.className = 'vf-cell-ro';
-    if (hRow) {
-      tdH.classList.add('vf-has-h');
-      const codeEl = document.createElement('code');
-      codeEl.className = 'vf-hcode';
-      codeEl.textContent = hRow.code || '';
-      tdH.appendChild(codeEl);
-      tdH.appendChild(document.createTextNode(hRow.desc || ''));
-      tdH.title = `${hRow.code || ''} ${hRow.desc || ''}`.trim();
-    } else if (sp.frame_mode === 'l16h14') {
-      tdH.textContent = '—（H段在 L 帧 bit16~29）';
-    } else {
-      tdH.textContent = '—';
-    }
-    tr.appendChild(tdH);
-
-    const tdNum = document.createElement('td');
-    tdNum.className = 'vf-cell-ro';
-    tdNum.textContent = bNum <= 15 ? '容量数值 (0~100)' : '湿度数值 (0~100)';
-    tr.appendChild(tdNum);
+      const tdDesc = document.createElement('td');
+      const inpDesc = document.createElement('input');
+      inpDesc.value = cell.desc ?? '';
+      inpDesc.placeholder = '故障描述';
+      inpDesc.addEventListener('input', () => {
+        cell.desc = inpDesc.value;
+        if (fk === '01' && bitsByNum.has(bNum)) bitsByNum.get(bNum).desc = inpDesc.value;
+        setDirty(true);
+      });
+      tdDesc.appendChild(inpDesc);
+      tr.appendChild(tdDesc);
+    });
 
     tb.appendChild(tr);
   });
 
   if ($('vfCount')) {
-    $('vfCount').textContent = kw ? `${shown} / ${faultRows.length} 行` : `${faultRows.length} 位 + B30/B31`;
+    $('vfCount').textContent = kw ? `${shown} / 30 行` : '30 位 + B30/B31';
   }
   if ($('vfEmpty')) $('vfEmpty').hidden = !(kw && shown === 0);
 
@@ -1522,12 +1540,18 @@ async function saveCurrentVendorFault() {
   if (!CS.curVendorKey || !CS.vendorSpec) return;
   CS.vendorSpec.name = CS.vendorSpec.name || CS.curVendorKey;
   (CS.vendorSpec.bits || []).forEach((row) => { row.level = deriveLevel(row); });
+  const frames = ensureVendorFrames(CS.vendorSpec);
+  Object.keys(frames).forEach((fk) => {
+    frames[fk].forEach((row) => { row.level = deriveLevel(row); });
+  });
   const res = await api('/api/vendor_faults/' + encodeURIComponent(CS.curVendorKey), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       name: CS.vendorSpec.name,
+      frame_mode: CS.vendorSpec.frame_mode || 'l30',
       bits: CS.vendorSpec.bits || [],
+      frames: frames,
     }),
   });
   CS.vendors = res.vendors || CS.vendors;

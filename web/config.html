@@ -7,7 +7,7 @@
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <script>try{var _t=localStorage.getItem('pitch_theme_v1');document.documentElement.dataset.theme=(_t==='dark'||_t==='light')?_t:'light';}catch(e){}</script>
 <link rel="stylesheet" href="/static/app.css?v=20261213a">
-<link rel="stylesheet" href="/static/config.css?v=20261214d">
+<link rel="stylesheet" href="/static/config.css?v=20261214e">
 </head>
 <body>
 
@@ -350,40 +350,38 @@
           <table class="cfg-table cfg-table-fixed" id="tblVendorBits">
             <colgroup>
               <col style="width:42px">
-              <col style="width:68px">
-              <col style="width:96px">
-              <col style="width:126px">
-              <col style="width:210px">
-              <col style="width:200px">
-              <col style="width:140px">
+              <col style="width:62px">
+              <col style="width:94px"><col style="width:155px">
+              <col style="width:94px"><col style="width:155px">
+              <col style="width:94px"><col style="width:155px">
+              <col style="width:94px"><col style="width:155px">
             </colgroup>
             <thead>
               <tr class="vf-hdr-top">
                 <th colspan="2" class="vf-center">位</th>
-                <th colspan="5" class="vf-center">说明（B30 / B31 标志位组合）</th>
+                <th colspan="8" class="vf-center">说明（Bit30 / Bit31 标志位组合）</th>
               </tr>
               <tr class="vf-hdr-b30">
                 <th rowspan="2" class="vf-grp-lbl">标识位</th>
                 <th class="vf-bitname">Bit30</th>
-                <th class="vf-flag-cell vf-rsv">0</th>
+                <th colspan="2" class="vf-flag-cell vf-rsv">0</th>
                 <th colspan="2" class="vf-flag-cell vf-l">0</th>
-                <th class="vf-flag-cell vf-h">1</th>
-                <th class="vf-flag-cell vf-num">1</th>
+                <th colspan="2" class="vf-flag-cell vf-h">1</th>
+                <th colspan="2" class="vf-flag-cell vf-num">1</th>
               </tr>
               <tr class="vf-hdr-b31">
                 <th class="vf-bitname">Bit31</th>
-                <th class="vf-flag-cell vf-rsv">0</th>
-                <th class="vf-flag-cell vf-l" colspan="2">1</th>
-                <th class="vf-flag-cell vf-h">0</th>
-                <th class="vf-flag-cell vf-num">1</th>
+                <th colspan="2" class="vf-flag-cell vf-rsv">0</th>
+                <th colspan="2" class="vf-flag-cell vf-l">1</th>
+                <th colspan="2" class="vf-flag-cell vf-h">0</th>
+                <th colspan="2" class="vf-flag-cell vf-num">1</th>
               </tr>
               <tr class="vf-subhead">
                 <th colspan="2" class="vf-center">故障位</th>
-                <th class="vf-center vf-rsv">备用帧</th>
-                <th class="vf-l">故障代码</th>
-                <th class="vf-l">故障名称</th>
-                <th class="vf-h">H 帧定义</th>
-                <th class="vf-num">数值帧</th>
+                <th>故障码</th><th>故障描述</th>
+                <th>故障码</th><th>故障描述</th>
+                <th>故障码</th><th>故障描述</th>
+                <th>故障码</th><th>故障描述</th>
               </tr>
             </thead>
             <tbody></tbody>
