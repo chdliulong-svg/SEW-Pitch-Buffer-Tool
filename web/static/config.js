@@ -1474,12 +1474,10 @@ function renderVendorForm() {
     const tdBit = document.createElement('td');
     tdBit.className = 'vf-bitcell';
     tdBit.textContent = `Bit${bNum}`;
-    if (sp.frame_mode === 'l16h14') {
-      const seg = document.createElement('span');
-      seg.className = 'vf-seg-tag';
-      seg.textContent = calcBitSegment(bNum);
-      tdBit.appendChild(seg);
-    }
+    const seg = document.createElement('span');
+    seg.className = 'vf-seg-tag';
+    seg.textContent = calcBitSegment(bNum);
+    tdBit.appendChild(seg);
     tr.appendChild(tdBit);
 
     frameKeys.forEach((fk) => {
