@@ -809,6 +809,7 @@ class VendorFaultSaveReq(BaseModel):
     name: str
     frame_mode: str = 'l30'
     bits: list[dict]
+    frames: dict | None = None
 
 
 @app.get('/api/vendor_faults')
@@ -828,7 +829,7 @@ def get_vendor_faults(key: str):
 @app.post('/api/vendor_faults/{key}')
 def save_vendor_faults(key: str, req: VendorFaultSaveReq):
     try:
-        spec = VF.save_vendor_spec(key, req.name, req.frame_mode, req.bits)
+        spec = VF.save_vendor_spec(key, req.name, req.frame_mode, req.bits, frames=req.frames)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return {'ok': True, 'spec': spec, 'vendors': VF.list_vendor_specs()}
