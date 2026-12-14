@@ -1413,25 +1413,32 @@ function renderVendorForm() {
   const tb = $('tblVendorBits').querySelector('tbody');
   tb.innerHTML = '';
   const bits = sp.bits || (sp.bits = []);
+  const hMap = new Map((sp.h_bits || []).map((h) => [Number(h.bit), h]));
   const kw = CS.filter.vf;
   let shown = 0;
 
   bits.forEach((row) => {
-    if (!matchText(kw, [row.bit, row.code, row.desc])) return;
+    const hRow = hMap.get(Number(row.bit));
+    if (!matchText(kw, [row.bit, row.code, row.desc, hRow && hRow.code, hRow && hRow.desc])) return;
     shown += 1;
     const tr = document.createElement('tr');
+    const bNum = Number(row.bit);
 
     const tdBit = document.createElement('td');
-    tdBit.className = 'cfg-bitcell';
+    tdBit.className = 'cfg-bitcell vf-bitcell';
     tdBit.textContent = String(row.bit).padStart(2, '0');
+    if (bNum <= 29 && sp.frame_mode === 'l16h14') {
+      const seg = document.createElement('span');
+      seg.className = 'vf-seg-tag';
+      seg.textContent = calcBitSegment(row.bit);
+      tdBit.appendChild(seg);
+    } else if (bNum === 30 || bNum === 31) {
+      const seg = document.createElement('span');
+      seg.className = 'vf-seg-tag';
+      seg.textContent = '标识';
+      tdBit.appendChild(seg);
+    }
     tr.appendChild(tdBit);
-
-    const tdSeg = document.createElement('td');
-    tdSeg.style.fontFamily = 'var(--mono)';
-    tdSeg.style.color = 'var(--text-dim)';
-    tdSeg.style.textAlign = 'center';
-    tdSeg.textContent = calcBitSegment(row.bit);
-    tr.appendChild(tdSeg);
 
     const tdCode = document.createElement('td');
     const inpCode = document.createElement('input');
@@ -1449,6 +1456,57 @@ function renderVendorForm() {
     tdDesc.appendChild(inpDesc);
     tr.appendChild(tdDesc);
 
+    const tdH = document.createElement('td');
+    tdH.className = 'vf-cell-ro';
+    if (bNum === 30) {
+      tdH.classList.add('vf-flag');
+      tdH.textContent = 'B30 = 1（帧标识）';
+    } else if (bNum === 31) {
+      tdH.classList.add('vf-flag');
+      tdH.textContent = 'B31 = 0（帧标识）';
+    } else if (hRow) {
+      tdH.classList.add('vf-has-h');
+      const codeEl = document.createElement('code');
+      codeEl.className = 'vf-hcode';
+      codeEl.textContent = hRow.code || '';
+      tdH.appendChild(codeEl);
+      tdH.appendChild(document.createTextNode(hRow.desc || ''));
+      tdH.title = `${hRow.code || ''} ${hRow.desc || ''}`.trim();
+    } else if (sp.frame_mode === 'l16h14') {
+      tdH.textContent = '—（H段已并入 L 帧 bit16~29）';
+    } else {
+      tdH.textContent = '—（不承载故障位）';
+    }
+    tr.appendChild(tdH);
+
+    const tdNum = document.createElement('td');
+    tdNum.className = 'vf-cell-ro';
+    if (bNum === 30) {
+      tdNum.classList.add('vf-flag');
+      tdNum.textContent = 'B30 = 1（帧标识）';
+    } else if (bNum === 31) {
+      tdNum.classList.add('vf-flag');
+      tdNum.textContent = 'B31 = 1（帧标识）';
+    } else if (bNum <= 15) {
+      tdNum.textContent = '容量数值 (0~100)';
+    } else {
+      tdNum.textContent = '湿度数值 (0~100)';
+    }
+    tr.appendChild(tdNum);
+
+    const tdRsv = document.createElement('td');
+    tdRsv.className = 'vf-cell-ro';
+    if (bNum === 30) {
+      tdRsv.classList.add('vf-flag');
+      tdRsv.textContent = 'B30 = 0';
+    } else if (bNum === 31) {
+      tdRsv.classList.add('vf-flag');
+      tdRsv.textContent = 'B31 = 0';
+    } else {
+      tdRsv.textContent = '备用（不承载）';
+    }
+    tr.appendChild(tdRsv);
+
     tb.appendChild(tr);
   });
 
@@ -1459,23 +1517,8 @@ function renderVendorForm() {
 
   const hNote = $('vfHNote');
   if (hNote) {
-    const hs = sp.h_bits || [];
     hNote.textContent = '';
-    if (hs.length) {
-      hNote.hidden = false;
-      const head = document.createElement('b');
-      head.textContent = 'H 帧独立故障位';
-      hNote.appendChild(head);
-      hNote.appendChild(document.createTextNode(
-        '（与 L 帧同位号复用，按 Bit31/Bit30 自动区分，只读）：'));
-      hs.forEach((r, i) => {
-        if (i) hNote.appendChild(document.createTextNode(' · '));
-        hNote.appendChild(document.createTextNode(
-          `bit${String(r.bit).padStart(2, '0')} ${r.code} ${r.desc}`));
-      });
-    } else {
-      hNote.hidden = true;
-    }
+    hNote.hidden = true;
   }
 
   restoreScroll(snap);
