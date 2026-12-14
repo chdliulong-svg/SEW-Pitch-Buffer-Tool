@@ -231,29 +231,41 @@
 #tblGroupsAxis, #tblGroupsGlob{width:auto; min-width:678px;}
 #tblAxisProto, #tblAxisNonProto,
 #tblGlobProto, #tblGlobNonProto{min-width:1072px;}
-#tblVendorBits{min-width:868px;}
-#tblVendorBits thead tr:first-child th{height:29px;}
-#tblVendorBits thead tr.vf-subhead th{top:29px; font-size:10.5px;}
-#tblVendorBits th.vf-bit-th{text-align:center; vertical-align:middle;}
-#tblVendorBits th.vf-grp-head{
-  text-align:center; font-family:var(--mono); font-size:11px;
-  border-left:1px solid var(--border);
+#tblVendorBits{min-width:882px;}
+#tblVendorBits th, #tblVendorBits td{border-right:1px solid var(--line-sub);}
+#tblVendorBits th:last-child, #tblVendorBits td:last-child{border-right:none;}
+#tblVendorBits thead tr.vf-hdr-top th{top:0; height:26px; padding:4px 6px;}
+#tblVendorBits thead tr.vf-hdr-b30 th{top:26px; height:26px; padding:4px 6px;}
+#tblVendorBits thead tr.vf-hdr-b31 th{top:52px; height:26px; padding:4px 6px;}
+#tblVendorBits thead tr.vf-subhead th{top:78px; height:25px; padding:4px 6px; font-size:10.5px;}
+#tblVendorBits th.vf-center{text-align:center;}
+#tblVendorBits th.vf-grp-lbl{
+  text-align:center; vertical-align:middle; color:var(--text);
+  writing-mode:horizontal-tb; background:var(--panel2);
 }
-#tblVendorBits th.vf-grp-l{color:var(--accent);}
-#tblVendorBits th.vf-grp-h{color:#d29922;}
-#tblVendorBits th.vf-grp-num{color:#3fb950;}
-#tblVendorBits th.vf-grp-rsv{color:var(--text-dim);}
+#tblVendorBits th.vf-bitname{text-align:center; font-family:var(--mono); color:var(--text);}
+#tblVendorBits th.vf-flag-cell{text-align:center; font-family:var(--mono); font-size:12px; font-weight:700;}
+#tblVendorBits th.vf-l{color:var(--accent);}
+#tblVendorBits th.vf-h{color:#d29922;}
+#tblVendorBits th.vf-num{color:#3fb950;}
+#tblVendorBits th.vf-rsv{color:var(--text-dim);}
+#tblVendorBits td.vf-rowgrp{
+  text-align:center; vertical-align:middle; font-size:11.5px; font-weight:600;
+  color:var(--text-dim); background:var(--panel); padding:4px;
+}
+#tblVendorBits td.vf-bitcell{
+  text-align:center; font-family:var(--mono); font-size:11px;
+  color:var(--text-dim); padding:3px 6px;
+}
 #tblVendorBits td.vf-cell-ro{
   font-size:11.5px; color:var(--text-dim); padding:4px 8px;
-  border-left:1px solid var(--line-sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
 #tblVendorBits td.vf-cell-ro.vf-has-h{color:var(--text);}
 #tblVendorBits td.vf-cell-ro code.vf-hcode{
   font-family:var(--mono); font-size:11px; color:#d29922;
   background:rgba(210,153,34,.12); padding:1px 5px; border-radius:4px; margin-right:5px;
 }
-#tblVendorBits td.vf-cell-ro.vf-flag{font-family:var(--mono); color:var(--accent);}
-#tblVendorBits td.vf-bitcell{text-align:center; padding-right:6px;}
 #tblVendorBits .vf-seg-tag{
   display:inline-block; margin-left:4px; padding:0 4px; border-radius:3px;
   font-size:10px; font-family:var(--mono); color:var(--text-dim);
