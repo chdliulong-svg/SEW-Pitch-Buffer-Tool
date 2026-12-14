@@ -7,7 +7,7 @@
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <script>try{var _t=localStorage.getItem('pitch_theme_v1');document.documentElement.dataset.theme=(_t==='dark'||_t==='light')?_t:'light';}catch(e){}</script>
 <link rel="stylesheet" href="/static/app.css?v=20261213a">
-<link rel="stylesheet" href="/static/config.css?v=20261213b">
+<link rel="stylesheet" href="/static/config.css?v=20261214a">
 </head>
 <body>
 
@@ -352,17 +352,27 @@
         <div class="cfg-table-wrap cfg-table-tall" id="wrapVf">
           <table class="cfg-table cfg-table-fixed" id="tblVendorBits">
             <colgroup>
-              <col style="width:74px">
-              <col style="width:54px">
-              <col style="width:170px">
-              <col>
+              <col style="width:62px">
+              <col style="width:126px">
+              <col style="width:210px">
+              <col style="width:210px">
+              <col style="width:150px">
+              <col style="width:110px">
             </colgroup>
             <thead>
               <tr>
-                <th>Bit 位</th>
-                <th>段</th>
+                <th rowspan="2" class="vf-bit-th">Bit 位</th>
+                <th colspan="2" class="vf-grp-head vf-grp-l">B31=1, B30=0（L 帧）</th>
+                <th class="vf-grp-head vf-grp-h">B31=0, B30=1（H 帧）</th>
+                <th class="vf-grp-head vf-grp-num">B31=1, B30=1（数值帧）</th>
+                <th class="vf-grp-head vf-grp-rsv">B31=0, B30=0（备用帧）</th>
+              </tr>
+              <tr class="vf-subhead">
                 <th>故障代码</th>
                 <th>故障名称</th>
+                <th>独立故障定义</th>
+                <th>数值含义</th>
+                <th>说明</th>
               </tr>
             </thead>
             <tbody></tbody>
