@@ -290,9 +290,10 @@ def get_table(name):
             tbl = BM.ENUM_TABLES[name]
             for val in sorted(tbl):
                 rows.append({'bit': int(val), 'sym': '', 'desc': tbl[val], 'defined': True})
-            # 末尾留一个空行便于新增取值
+            # 末尾留一个空行便于新增取值（3位制造商编码上限为 7，已满则不再追加 8）
             nxt = (max(tbl) + 1) if tbl else 0
-            rows.append({'bit': int(nxt), 'sym': '', 'desc': '', 'defined': False})
+            if name != 'STATUS3_MANUFACTURE' or nxt <= 7:
+                rows.append({'bit': int(nxt), 'sym': '', 'desc': '', 'defined': False})
         return {
             'name': name,
             'kind': kind,
