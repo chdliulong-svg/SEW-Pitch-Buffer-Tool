@@ -38,16 +38,18 @@ TABLE_META = {
     'STATWORD_BITS':      ('Pitch_StatWord',  '状态字（协议表12）',            16),
     'STATUS1_BITS':       ('PitchStatus1',    '状态字1（协议表13）',           16),
     'STATUS2_BITS':       ('PitchStatus2',    '状态字2（协议表15）',           16),
-    'STATUS3_BITS':       ('PitchStatus3',    '状态字3（协议表17）',           16),
-    'SWITCH_DEVICE_BITS': ('guPitSwitchDeviceState', '开关量设备状态（协议未定义具体位）', 16),
-    'CTRLWORD1_BITS':     ('PitchCtrlWord1',  '控制字1（协议表5，主控→变桨）', 16),
-    'CTRLWORD2_BITS':     ('gPitchCtrlWord2', '控制字2（协议表6）',            16),
-    'CTRLWORD3_BITS':     ('PitchCtrlWord3',  '控制字3（协议表8）',            16),
+    'STATUS3_BITS':        ('PitchStatus3',    '状态字3（协议表17）',           16),
+    'STATUS3_MANUFACTURE': ('PitchStatus3.Manufacture', '制造商编码 (bit13~15)', None),
+    'SWITCH_DEVICE_BITS':  ('guPitSwitchDeviceState', '开关量设备状态（协议未定义具体位）', 16),
+    'CTRLWORD1_BITS':      ('PitchCtrlWord1',  '控制字1（协议表5，主控→变桨）', 16),
+    'CTRLWORD2_BITS':      ('gPitchCtrlWord2', '控制字2（协议表6）',            16),
+    'CTRLWORD3_BITS':      ('PitchCtrlWord3',  '控制字3（协议表8）',            16),
 }
 
 # 侧栏展示顺序：状态字 → 控制字
 TABLE_ORDER = [
     'STATWORD_BITS', 'STATUS1_BITS', 'STATUS2_BITS', 'STATUS3_BITS',
+    'STATUS3_MANUFACTURE',
     'SWITCH_DEVICE_BITS',
     'CTRLWORD1_BITS', 'CTRLWORD2_BITS', 'CTRLWORD3_BITS',
 ]

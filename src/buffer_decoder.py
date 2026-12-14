@@ -414,8 +414,7 @@ class BufferDecoder(object):
                            'device', 'derived')
                 msig.t = t
                 msig.v = manu.astype(np.float64)
-                msig.meta['enum_map'] = {0: '电力电子', 1: '阳光电源',
-                                         2: 'SSB', 3: '国能信控', 4: '电气风电'}
+                msig.meta['enum_map'] = dict(BM.ENUM_TABLES.get('STATUS3_MANUFACTURE', BM.MANUFACTURE_ENUM))
                 res.add(item['axis'], msig)
 
         # ---- 第三类：故障字组合 + 2.5 代循环解码 ----
@@ -454,7 +453,7 @@ class BufferDecoder(object):
             words = [int(x) for x in w32]
 
             # ---- (1) 供应商识别（支持全局或分轴 dict 指定，或按 Manufacture 0/1/2/3/4 自动识别）----
-            manu_names = {0: '电力电子2.5代', 1: '阳光电源', 2: 'SSB', 3: '国能信控', 4: '电气风电'}
+            manu_names = BM.ENUM_TABLES.get('STATUS3_MANUFACTURE', BM.MANUFACTURE_ENUM)
             manu_val = None
             msig = res.axes.get(axis, {}).get('gPitch%dStatus3_manufacture' % axis)
             if msig is not None and msig.v is not None:
