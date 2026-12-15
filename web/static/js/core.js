@@ -338,10 +338,10 @@ function renderFileTabs() {
   if (!menu) return;
   if (!S.files.length) {
     menu.hidden = true;
-    menu.innerHTML = '';
+    menu.replaceChildren();
     return;
   }
-  menu.innerHTML = '';
+  menu.replaceChildren();
 
   const head = document.createElement('div');
   head.className = 'file-pop-head';
@@ -554,7 +554,7 @@ function resetToEmptyWorkspace() {
   if (elTree) elTree.innerHTML = '<div class="empty">尚未加载数据</div>';
   const bar = $('pageBar');
   if (bar) bar.querySelectorAll('.page-btn').forEach((b) => b.remove());
-  if ($('subTabs')) $('subTabs').innerHTML = '';
+  if ($('subTabs')) $('subTabs').replaceChildren();
   if ($('btnExitSubFocus')) $('btnExitSubFocus').hidden = true;
   if ($('curveCount')) $('curveCount').textContent = '0 条曲线';
 
@@ -883,6 +883,8 @@ function applyTheme(theme, skipPlot) {
   if (typeof document !== 'undefined') {
     const rootEl = document.documentElement;
     if (rootEl && rootEl.dataset) rootEl.dataset.theme = t;
+    const mc = document.querySelector && document.querySelector('meta[name="color-scheme"]');
+    if (mc) mc.content = t;
     if (document.body && document.body.classList) {
       document.body.classList.toggle('theme-light', t === 'light');
     }
@@ -914,5 +916,12 @@ if (typeof window !== 'undefined') {
   const btnLight = $('btnThemeLight');
   if (btnDark) btnDark.addEventListener('click', () => applyTheme('dark'));
   if (btnLight) btnLight.addEventListener('click', () => applyTheme('light'));
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', (ev) => {
+      if (ev.key === THEME_KEY && (ev.newValue === 'light' || ev.newValue === 'dark') && ev.newValue !== S.theme) {
+        applyTheme(ev.newValue);
+      }
+    });
+  }
 })();
 

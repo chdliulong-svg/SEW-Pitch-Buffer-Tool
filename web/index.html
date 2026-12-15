@@ -3,10 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>SPOT — SEW Pitch-buffer Observation Tool</title>
-<script>try{var _t=localStorage.getItem('pitch_theme_v1');document.documentElement.dataset.theme=(_t==='dark'||_t==='light')?_t:'light';}catch(e){}</script>
+<script>try{var _t=localStorage.getItem('pitch_theme_v1');var _v=(_t==='dark'||_t==='light')?_t:'light';document.documentElement.dataset.theme=_v;var _m=document.querySelector('meta[name="color-scheme"]');if(_m)_m.content=_v;}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
-<link rel="stylesheet" href="/static/app.css?v=20261214a">
+<link rel="stylesheet" href="/static/app.css?v=20261215a">
 </head>
 <body>
 
@@ -359,15 +360,13 @@
 </div>
 
 <!-- 文件信息弹窗 -->
-<div class="info-modal-mask" id="fileInfoModal" hidden>
-  <div class="info-modal" role="dialog" aria-modal="true" aria-labelledby="fileInfoTitle">
-    <div class="info-modal-head">
-      <span class="info-modal-title" id="fileInfoTitle">📄 文件信息</span>
-      <button type="button" class="btn tiny" id="btnCloseFileInfo" title="关闭 (Esc)">✕ 关闭</button>
-    </div>
-    <div class="info-modal-body" id="fileInfoBody">—</div>
+<dialog class="info-dialog" id="fileInfoModal" closedby="any" aria-labelledby="fileInfoTitle">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title" id="fileInfoTitle">📄 文件信息</h2>
+    <button type="button" class="btn tiny" id="btnCloseFileInfo" title="关闭 (Esc)">✕ 关闭</button>
   </div>
-</div>
+  <div class="info-modal-body" id="fileInfoBody">—</div>
+</dialog>
 
 <!-- 提示 -->
 <div class="toast" id="toast" hidden></div>

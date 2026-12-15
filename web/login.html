@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>SPOT · 访问鉴权</title>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
 <style>
@@ -112,7 +113,7 @@
     color:var(--text-dim); font-size:11px; text-align:center;
   }
 </style>
-<script>try{var _t=localStorage.getItem('pitch_theme_v1');if(_t==='light'||_t==='dark')document.documentElement.dataset.theme=_t;}catch(e){}</script>
+<script>try{var _t=localStorage.getItem('pitch_theme_v1');var _m=document.querySelector('meta[name="color-scheme"]');if(_t==='light'||_t==='dark'){document.documentElement.dataset.theme=_t;if(_m)_m.content=_t;}else if(_m){_m.content='light';}}catch(e){}</script>
 </head>
 <body>
 <button type="button" class="login-theme-btn" id="btnLoginTheme" title="切换深色 / 浅色主题">☀ 浅色</button>
@@ -126,11 +127,11 @@
   </div>
   <p class="auth-sub">SPOT — SEW Pitch-buffer Observation Tool<br>请输入访问密码后进入 Buffer(.sec) 分析系统</p>
 
-  <form id="loginForm" autocomplete="off">
+  <form id="loginForm">
     <label class="field-label" for="password">访问密码</label>
     <div class="pwd-wrap">
       <input class="pwd-input" id="password" name="password" type="password"
-             placeholder="请输入密码…" autofocus required>
+             autocomplete="current-password" placeholder="请输入密码…" autofocus required>
       <button type="button" class="pwd-eye" id="btnTogglePwd" title="显示/隐藏密码">👁</button>
     </div>
     <div class="err-box" id="errBox" hidden></div>
@@ -147,6 +148,8 @@
   function syncThemeUI(t) {
     t = (t === 'light') ? 'light' : 'dark';
     document.documentElement.dataset.theme = t;
+    const mc = document.querySelector('meta[name="color-scheme"]');
+    if (mc) mc.content = t;
     if (btnTheme) btnTheme.textContent = (t === 'light') ? '🌙 深色' : '☀ 浅色';
     try { localStorage.setItem('pitch_theme_v1', t); } catch (e) {}
   }

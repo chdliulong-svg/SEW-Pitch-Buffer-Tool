@@ -269,6 +269,7 @@ function promptText(opts) {
     const onKey = (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
+        if (e.isComposing || e.keyCode === 229) return;
         submit();
       } else if (e.key === 'Escape') {
         e.preventDefault();
@@ -699,7 +700,7 @@ function gotoSection(sec) {
 
 function renderSidebar() {
   const box = $('cfgList');
-  box.innerHTML = '';
+  box.replaceChildren();
   const shown = CS.mappings;
   if ($('cfgCount')) $('cfgCount').textContent = String(CS.mappings.length);
 
@@ -785,7 +786,7 @@ function renderSidebar() {
 
   const vBox = $('vendorList');
   if (vBox) {
-    vBox.innerHTML = '';
+    vBox.replaceChildren();
     if ($('vendorCount')) $('vendorCount').textContent = String((CS.vendors || []).length);
     (CS.vendors || []).forEach((v) => {
       const d = document.createElement('div');
@@ -821,7 +822,7 @@ function renderSidebar() {
 
   const bBox = $('bitTableList');
   if (bBox) {
-    bBox.innerHTML = '';
+    bBox.replaceChildren();
     const visibleBits = (CS.bitTables || []).filter((t) => t.name !== 'STATUS3_MANUFACTURE');
     if ($('bitTableCount')) $('bitTableCount').textContent = String(visibleBits.length);
     visibleBits.forEach((t) => {
@@ -973,7 +974,7 @@ function renderGroupTable(cfg, def) {
   const tbl = $(def.tbl);
   if (!tbl) return { shown: 0, total: 0 };
   const tb = tbl.querySelector('tbody');
-  tb.innerHTML = '';
+  tb.replaceChildren();
   const rows = list.filter((g) => groupInScope(g, def.scope));
 
   rows.forEach((g, idx) => {
@@ -1146,7 +1147,7 @@ function renderSignalTable(cfg, kind, proto, kw) {
   const tbl = $('tbl' + tag + suf);
   const tb = tbl ? tbl.querySelector('tbody') : null;
   if (!tb) return { shown: 0, total: 0 };
-  tb.innerHTML = '';
+  tb.replaceChildren();
 
   const keyField = signalKeyField(kind);
   let shown = 0;
@@ -1320,7 +1321,7 @@ function renderForm() {
 
   // 3. 故障字通道
   const tbFw = $('tblFaultWords').querySelector('tbody');
-  tbFw.innerHTML = '';
+  tbFw.replaceChildren();
   const fwc = cfg.fault_word_channels || (cfg.fault_word_channels = {});
   ['1', '2', '3'].forEach((ax) => {
     const obj = fwc[ax] || (fwc[ax] = { l: '', h: '', w32: '' });
@@ -1442,7 +1443,7 @@ function renderVendorForm() {
   if ($('btnVfReset')) $('btnVfReset').disabled = !sp.is_customized;
 
   const tb = $('tblVendorBits').querySelector('tbody');
-  tb.innerHTML = '';
+  tb.replaceChildren();
   const bits = sp.bits || (sp.bits = []);
   const bitsByNum = new Map(bits.map((r) => [Number(r.bit), r]));
   const frames = ensureVendorFrames(sp);
@@ -1589,7 +1590,7 @@ function renderBitTable() {
   });
 
   const tb = $('tblBitTable').querySelector('tbody');
-  tb.innerHTML = '';
+  tb.replaceChildren();
   const rows = bt.rows || (bt.rows = []);
   const kw = CS.filter.bt;
   let shown = 0;
@@ -1680,7 +1681,7 @@ function renderBitTable() {
       const renderManuBits = (wrap, rawVal) => {
         const n = parseInt(rawVal, 10);
         const valid = !Number.isNaN(n) && n >= 0 && n <= 7;
-        wrap.innerHTML = '';
+        wrap.replaceChildren();
         [15, 14, 13].forEach((bIdx, i) => {
           const bitVal = valid ? ((n >> (2 - i)) & 1) : '?';
           const cell = document.createElement('span');
@@ -1890,7 +1891,7 @@ async function createNewConfig() {
     return;
   }
   const copy = $('newCfgCopy') ? $('newCfgCopy').checked : true;
-  const baseCfg = (copy && CS.cfg) ? JSON.parse(JSON.stringify(CS.cfg)) : {
+  const baseCfg = (copy && CS.cfg) ? structuredClone(CS.cfg) : {
     name: clean, description: '', protocol: '', axis_signals: [],
     groups: ((CS.meta && CS.meta.groups) || []).map((g) => ({ id: g.id, label: g.label })),
     fault_word_channels: {}, global_signals: [],
@@ -2095,7 +2096,11 @@ if ($('newCfgModal')) {
 }
 if ($('newCfgName')) {
   $('newCfgName').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); createNewConfig(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.isComposing || e.keyCode === 229) return;
+      createNewConfig();
+    }
   });
 }
 

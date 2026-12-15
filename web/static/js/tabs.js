@@ -118,7 +118,7 @@ function drawOverview(snap) {
   // 三轴卡片
   const grid = $('faultsCardsGrid');
   if (!grid) return;
-  grid.innerHTML = '';
+  grid.replaceChildren();
 
   faults.forEach((f) => {
     const eb = f.errorBit || {};
@@ -708,7 +708,7 @@ function _setTlDetailHtml(html) {
 function _renderClusterChips(cluster, trLookup) {
   const box = $('evTlDetail');
   if (!box) return;
-  box.innerHTML = '';
+  box.replaceChildren();
   const head = document.createElement('span');
   head.textContent = `${fmt(cluster.tMin, 3)}s~${fmt(cluster.tMax, 3)}s (${cluster.items.length}条): `;
   box.appendChild(head);
@@ -1233,7 +1233,7 @@ function _zoomEventTimeline(factor, anchorRatio = 0.5) {
 
 function renderEvents() {
   const tb = $('evTable').querySelector('tbody');
-  tb.innerHTML = '';
+  tb.replaceChildren();
   const list = filterEventList(S.events, S.evFilterKind, S.evFilterAxis, S.evFilterText);
   const cntEl = $('evCount');
   if (cntEl) {
@@ -1657,7 +1657,7 @@ function renderCommQuality() {
 function renderInfo(ov) {
   const body = $('fileInfoBody');
   if (!body) return;
-  if (!ov) { body.innerHTML = ''; return; }
+  if (!ov) { body.replaceChildren(); return; }
   const m = ov.meta || {};
   const ver = ($('appVersion') && $('appVersion').textContent) || 'v2.5.0';
   const durS = typeof m.duration === 'number' ? fmt(m.duration, 3) + ' s' : '—';
@@ -1722,7 +1722,11 @@ function openFileInfoModal(fileId) {
   }
   const modal = $('fileInfoModal');
   if (!modal || !S.sessionId) return;
-  modal.hidden = false;
+  if (typeof modal.showModal === 'function') {
+    if (!modal.open) modal.showModal();
+  } else {
+    modal.hidden = false;
+  }
 }
 
 (function setupFileInfoModal() {
@@ -1730,18 +1734,28 @@ function openFileInfoModal(fileId) {
   const btnOpen = $('btnCurrentFileInfo');
   const btnClose = $('btnCloseFileInfo');
   if (!modal) return;
-  const close = () => { modal.hidden = true; };
+  const close = () => {
+    if (typeof modal.close === 'function') {
+      if (modal.open) modal.close();
+    } else {
+      modal.hidden = true;
+    }
+  };
   if (btnOpen) btnOpen.addEventListener('click', (ev) => {
     ev.stopPropagation();
     if (typeof closeAllPopovers === 'function') closeAllPopovers();
     openFileInfoModal();
   });
   if (btnClose) btnClose.addEventListener('click', close);
-  modal.addEventListener('click', (ev) => {
-    if (ev.target === modal) close();
-  });
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && !modal.hidden) close();
-  });
+  // closedby="any" 渐进增强兜底（兼容未支持 closedBy 的浏览器）
+  if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = (e) => {
+      const r = modal.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    modal.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+    modal.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) close(); });
+  }
 })();
 

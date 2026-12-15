@@ -2,6 +2,7 @@
    变桨数据分析 · Web UI 样式
    ============================================================ */
 :root{
+  color-scheme:light dark;
   --bg:#0f1419;
   --panel:#171d24;
   --panel2:#1e262f;
@@ -21,9 +22,17 @@
   --ok:#30a46c;
   --crosshair-col:rgba(248,250,252,.92);
   --popover-bg:#1b232b;
+  --scrollbar-thumb:#3d4d5c;
+  --scrollbar-thumb-hover:#4f6275;
+  --scrollbar-track:var(--bg);
   --mono:'Consolas','Cascadia Mono','Courier New',monospace;
 }
+:root:has(> head > meta[name="color-scheme"][content="dark"]){color-scheme:dark;}
+:root:has(> head > meta[name="color-scheme"][content="light"]){color-scheme:light;}
 :root[data-theme="light"], body.theme-light{
+  color-scheme:light;
+  --scrollbar-thumb:#cbd5e1;
+  --scrollbar-thumb-hover:#94a3b8;
   --bg:#e9eef5;
   --panel:#ffffff;
   --panel2:#f1f5f9;
@@ -594,16 +603,18 @@ body.desktop-shell{border:1px solid var(--border-strong);}
 .ev-table[hidden]{display:none;}
 .comm-acts{display:inline-flex; gap:4px; align-items:center; white-space:nowrap;}
 
-.info-modal-mask{
-  position:fixed; inset:0; z-index:900;
-  background:rgba(0,0,0,.58); display:flex; align-items:center; justify-content:center;
-  padding:20px;
-}
-.info-modal-mask[hidden]{display:none !important;}
-.info-modal{
-  width:min(760px, 94vw); max-height:86vh; display:flex; flex-direction:column;
-  background:var(--panel); border:1px solid var(--border); border-radius:8px;
+dialog.info-dialog{
+  margin:auto; padding:0; border:1px solid var(--border); border-radius:8px;
+  width:min(760px, 94vw); max-height:86vh;
+  background:var(--panel); color:var(--text);
   box-shadow:0 16px 48px rgba(0,0,0,.55); overflow:hidden;
+}
+dialog.info-dialog[open]{display:flex; flex-direction:column;}
+dialog.info-dialog:modal{overscroll-behavior:contain;}
+dialog.info-dialog::backdrop{
+  background:rgba(0,0,0,.58);
+  overflow:hidden;
+  overscroll-behavior:contain;
 }
 .info-modal-head{
   display:flex; align-items:center; justify-content:space-between;
@@ -899,11 +910,15 @@ body.dragging-file .dropzone{display:flex;}
 }
 .toast.err{border-color:var(--danger); color:#ffb3b5;}
 
-/* 滚动条 */
-::-webkit-scrollbar{width:9px; height:9px;}
-::-webkit-scrollbar-track{background:var(--bg);}
-::-webkit-scrollbar-thumb{background:#2f3a45; border-radius:4px;}
-::-webkit-scrollbar-thumb:hover{background:#3d4d5c;}
+/* 滚动条（标准属性优先，旧 WebKit 回退置于 @supports not） */
+*{scrollbar-width:thin; scrollbar-color:var(--scrollbar-thumb) var(--scrollbar-track);}
+@supports not (scrollbar-color: auto){
+  *{scrollbar-width:auto;}
+  ::-webkit-scrollbar{width:9px; height:9px;}
+  ::-webkit-scrollbar-track{background:var(--scrollbar-track);}
+  ::-webkit-scrollbar-thumb{background:var(--scrollbar-thumb); border-radius:4px;}
+  ::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-thumb-hover);}
+}
 
 /* Plotly 深色适配：容器背景透出面板色，overlay 与画笔由 Plotly 自管 */
 .plot-host .js-plotly-plot .plotly .main-svg{background:transparent !important;}
@@ -1171,7 +1186,3 @@ body.theme-light .dropzone{background:rgba(241,245,249,.82);}
 body.theme-light .info-sec-title{color:#1d4ed8;}
 :root[data-theme="light"] .stat-sub,
 body.theme-light .stat-sub{background:#dbeafe; color:#1d4ed8;}
-:root[data-theme="light"] ::-webkit-scrollbar-thumb,
-body.theme-light ::-webkit-scrollbar-thumb{background:#cbd5e1;}
-:root[data-theme="light"] ::-webkit-scrollbar-thumb:hover,
-body.theme-light ::-webkit-scrollbar-thumb:hover{background:#94a3b8;}
