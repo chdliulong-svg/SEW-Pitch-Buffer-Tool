@@ -1064,6 +1064,32 @@ def _downsample_indices(sel, series_vals, maxp):
     return sel[out]
 
 
+def _resolve_derived_signal(res, axis, key):
+    """计算派生虚拟信号（如 __derived__:pos_err = 目标位置给定 - 编码器位置）。"""
+    if key != '__derived__:pos_err':
+        return None
+    ax_sigs = res.axes.get(axis, {})
+    if not ax_sigs:
+        return None
+    ai = axis - 1
+    set_sig = (ax_sigs.get('gPitPosSet[%d]' % ai)
+               or next((s for s in ax_sigs.values()
+                        if _is_numeric(s) and ('目标位置给定' in (s.label or '') or 'PosSet' in (s.key or ''))), None))
+    enc_sig = (ax_sigs.get('gPitPosEnc1[%d]' % ai)
+               or next((s for s in ax_sigs.values()
+                        if _is_numeric(s) and ('编码器位置' in (s.label or '') or 'PosEnc' in (s.key or ''))), None))
+    if set_sig is None or enc_sig is None:
+        return None
+    n = min(len(set_sig.v), len(enc_sig.v))
+    if n <= 0:
+        return None
+    from buffer_decoder import Sig
+    dsig = Sig('__derived__:pos_err', '位置跟随误差(给定-反馈)', enc_sig.unit or '°', 'analog', 'derived')
+    dsig.t = res.t[:n] if res.t is not None else None
+    dsig.v = np.asarray(set_sig.v[:n], dtype=np.float64) - np.asarray(enc_sig.v[:n], dtype=np.float64)
+    return dsig
+
+
 @app.post('/api/series')
 def series(req: SeriesReq):
     s = _get_session(req.sessionId)
@@ -1083,6 +1109,8 @@ def series(req: SeriesReq):
         axis = int(item.get('axis', 0))
         key = item.get('key', '')
         sig = res.axes.get(axis, {}).get(key)
+        if sig is None and key.startswith('__derived__:'):
+            sig = _resolve_derived_signal(res, axis, key)
         ok = sig is not None and _is_numeric(sig)
         resolved.append((axis, key, sig, ok))
 

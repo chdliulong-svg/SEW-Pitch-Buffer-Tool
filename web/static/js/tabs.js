@@ -75,10 +75,12 @@ function drawOverview(snap) {
   const tabBtn = $('tabBtnFaults');
   if (tabBtn) {
     tabBtn.classList.toggle('has-fault', hasAnyFault);
+    const totalFaultCnt = faults.reduce((acc, f) => acc + ((f.seen && f.seen.length) || 0), 0);
+    const cntHtml = totalFaultCnt ? `<span class="tab-cnt" id="tabCntFaults">${totalFaultCnt}</span>` : '<span class="tab-cnt" id="tabCntFaults" hidden></span>';
     if (hasAnyFault) {
-      tabBtn.innerHTML = '<span class="tab-alert" title="检测到驱动器故障">!</span>驱动器故障';
+      tabBtn.innerHTML = `<span class="tab-alert" title="检测到驱动器故障">!</span>驱动器故障${cntHtml}`;
     } else {
-      tabBtn.textContent = '驱动器故障';
+      tabBtn.innerHTML = `驱动器故障${cntHtml}`;
     }
   }
 
@@ -1241,6 +1243,11 @@ function renderEvents() {
       ? `${S.events.length} 条`
       : `${list.length} / ${S.events.length} 条`;
   }
+  const tabCntEv = $('tabCntEvents');
+  if (tabCntEv) {
+    tabCntEv.textContent = S.events.length ? String(S.events.length) : '';
+    tabCntEv.hidden = !S.events.length;
+  }
   const trLookup = new Map();
   if (!list.length) {
     const emptyMsg = !S.sessionId
@@ -1379,10 +1386,11 @@ function renderCompare() {
   const checks = S.checks || [];
   const summary = S.checkSummary || [];
   if (btn) {
+    const cntHtml = checks.length ? `<span class="tab-cnt" id="tabCntCompare">${checks.length}</span>` : '<span class="tab-cnt" id="tabCntCompare" hidden></span>';
     if (checks.length) {
-      btn.innerHTML = `<span class="tab-alert" title="检测到 ${checks.length} 条三轴不一致记录">!</span>三轴一致性`;
+      btn.innerHTML = `<span class="tab-alert" title="检测到 ${checks.length} 条三轴不一致记录">!</span>三轴一致性${cntHtml}`;
     } else {
-      btn.textContent = '三轴一致性';
+      btn.innerHTML = `三轴一致性${cntHtml}`;
     }
   }
   const badgeEl = $('compareOverallBadge');

@@ -250,7 +250,7 @@ chk('页签切换 active 正确', tabEls[1].classList.contains('active')
 
 // 5) 曲线统计与故障分析页签存在
 chk('存在曲线统计页签 #pane-stats', htmlSrc.indexOf('id="pane-stats"') !== -1);
-chk('存在驱动器故障页签 #pane-faults', htmlSrc.indexOf('id="pane-faults"') !== -1 && />驱动器故障<\/button>/.test(htmlSrc));
+chk('存在驱动器故障页签 #pane-faults', htmlSrc.indexOf('id="pane-faults"') !== -1 && />驱动器故障(<span[^>]*><\/span>)?<\/button>/.test(htmlSrc));
 
 // ============================================================
 // 绘图工具栏 / 右键菜单

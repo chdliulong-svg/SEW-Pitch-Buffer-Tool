@@ -7,7 +7,7 @@
 <title>SPOT — SEW Pitch-buffer Observation Tool</title>
 <script>try{var _t=localStorage.getItem('pitch_theme_v1');var _v=(_t==='dark'||_t==='light')?_t:'light';document.documentElement.dataset.theme=_v;var _m=document.querySelector('meta[name="color-scheme"]');if(_m)_m.content=_v;}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
-<link rel="stylesheet" href="/static/app.css?v=20261215a">
+<link rel="stylesheet" href="/static/app.css?v=20261215b">
 </head>
 <body>
 
@@ -67,7 +67,10 @@
   <!-- 左：信号树 -->
   <aside class="panel left" id="leftPanel">
     <div class="panel-head">
-      <input id="filter" type="text" placeholder="过滤：变量名 / 中文名 / 故障码…">
+      <div class="filter-wrap">
+        <input id="filter" type="text" placeholder="过滤：空格多词 / 变量名 / 故障码…">
+        <button type="button" class="filter-clear" id="btnClearFilter" title="清空过滤 (Esc)" hidden>×</button>
+      </div>
       <div class="tree-pills" id="treePills">
         <button type="button" class="pill active" data-cat="all">全部</button>
         <button type="button" class="pill" data-cat="fired">❗已触发</button>
@@ -87,12 +90,13 @@
       <button class="btn tiny" id="btnPlotSpd">三轴速度</button>
       <button class="btn tiny" id="btnPlotCur">三轴电流</button>
       <button class="btn tiny" id="btnPlotBus">三轴母线电压</button>
-      <button class="btn tiny" id="btnPlotVer" title="三轴变桨程序版本号同图对比（gsPitchVersion / 2 / 3）">三轴版本号</button>
-      <button class="btn tiny" id="btnPlotType" title="三轴机型代号同图对比（AI_Pitch_Pit{1,2,3}TypeCode）">三轴机型代号</button>
       <div class="pop-anchor">
-        <button class="btn tiny" id="btnCompare" title="对当前选中信号画三轴同图对比；未选中时可选择预设">三轴对比</button>
+        <button class="btn tiny" id="btnCompare" title="更多三轴对比与派生误差预设">更多预设 ▾</button>
         <div class="pt-popover compare-pop" id="compareMenu" hidden>
-          <div class="pop-title">未选中特定信号，请选择对比项：</div>
+          <div class="pop-title">快捷对比与派生预设</div>
+          <button type="button" class="pop-item" id="btnPlotFollowErr" title="计算并绘制三轴 目标位置给定 - 编码器位置 跟随误差">三轴跟随误差 (给定-反馈)</button>
+          <button type="button" class="pop-item" id="btnPlotVer" title="三轴变桨程序版本号同图对比（gsPitchVersion / 2 / 3）">三轴版本号</button>
+          <button type="button" class="pop-item" id="btnPlotType" title="三轴机型代号同图对比（AI_Pitch_Pit{1,2,3}TypeCode）">三轴机型代号</button>
           <button type="button" class="pop-item" data-cmp="pos">三轴编码器位置 (°)</button>
           <button type="button" class="pop-item" data-cmp="speed">三轴实际速度 (°/s)</button>
           <button type="button" class="pop-item" data-cmp="cur">三轴驱动电流 (A)</button>
@@ -113,13 +117,12 @@
 
     <div class="tabs" id="tabBar">
       <button class="tab-toggle" id="btnTabToggle" title="显示/隐藏上方信息面板">▸</button>
-      <button class="tab active" data-tab="events">事件时间线</button>
-      <button class="tab" id="tabBtnCompare" data-tab="compare">三轴一致性</button>
+      <button class="tab active" data-tab="events">事件时间线<span class="tab-cnt" id="tabCntEvents" hidden></span></button>
+      <button class="tab" id="tabBtnCompare" data-tab="compare">三轴一致性<span class="tab-cnt" id="tabCntCompare" hidden></span></button>
       <button class="tab" id="tabBtnComm" data-tab="comm">三轴通讯质量</button>
-      <button class="tab" id="tabBtnFaults" data-tab="faults">驱动器故障</button>
-      <button class="tab" data-tab="stats">曲线统计</button>
+      <button class="tab" id="tabBtnFaults" data-tab="faults">驱动器故障<span class="tab-cnt" id="tabCntFaults" hidden></span></button>
+      <button class="tab" data-tab="stats">曲线统计<span class="tab-cnt" id="tabCntStats" hidden></span></button>
       <div class="tab-spacer"></div>
-      <label class="chk stats-win-chk" title="勾选后仅计算当前可见 X 轴窗口内的统计值"><input type="checkbox" id="chkStatsWindow">仅统计当前窗口</label>
     </div>
 
     <div class="tab-body" id="tabBody" hidden>
@@ -238,6 +241,10 @@
 
       <!-- 曲线统计（始终保持最后一个 tab） -->
       <div class="tab-pane" id="pane-stats">
+        <div class="stats-tools">
+          <label class="chk stats-win-chk" title="勾选后仅计算当前可见 X 轴窗口内的统计值"><input type="checkbox" id="chkStatsWindow">仅统计当前窗口</label>
+          <span class="stats-hint" id="statsHint"></span>
+        </div>
         <div class="stats-body" id="statsBody">
           <table class="stats-table" id="statsTable">
             <thead><tr><th>信号</th><th>单位</th><th>Y轴</th><th>实时值</th><th>游标A</th><th>游标B</th><th>ΔX</th><th>ΔY</th><th>ΔY/ΔX</th><th>均值</th><th>最大</th><th>最小</th><th>标准差</th><th>RMS</th><th>点数</th><th>操作</th></tr></thead>
@@ -246,6 +253,9 @@
         </div>
       </div>
     </div>
+
+    <!-- 上下分隔条：拖拽调整上方信息面板高度 -->
+    <div class="top-splitter" id="topSplitter" hidden title="上下拖动调整上方信息面板高度 · 双击收起"></div>
 
     <!-- 绘图区 -->
     <div class="plot-area">
@@ -348,6 +358,9 @@
 <div class="overlay" id="overlay" hidden>
   <div class="spinner"></div>
   <div class="overlay-text" id="overlayText">正在解析…</div>
+  <div class="overlay-prog" id="overlayProg" hidden>
+    <div class="overlay-prog-bar" id="overlayProgBar"></div>
+  </div>
 </div>
 
 <!-- 拖放提示层：仅在拖入文件时显示 -->

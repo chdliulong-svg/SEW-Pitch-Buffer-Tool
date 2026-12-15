@@ -18,6 +18,8 @@ function isTabBodyOpen() {
 function setTabBodyOpen(open) {
   if (!elTabBody) return;
   elTabBody.hidden = !open;
+  const topSp = $('topSplitter');
+  if (topSp) topSp.hidden = !open;
   document.body.classList.toggle('tab-open', !!open);
   if (elBtnTabToggle) {
     elBtnTabToggle.textContent = open ? '▾' : '▸';
@@ -31,6 +33,60 @@ function setTabBodyOpen(open) {
   }
   schedulePlotResize();
 }
+
+// 上方信息面板与绘图区之间：上下拖拽分隔条
+(() => {
+  const sp = $('topSplitter');
+  if (!sp || !elTabBody) return;
+  const KEY = 'pitch_top_h_v1';
+  const applyHeight = (px) => {
+    const maxH = Math.max(180, Math.round(window.innerHeight * 0.72));
+    const h = Math.max(100, Math.min(maxH, Math.round(px)));
+    elTabBody.style.height = h + 'px';
+    elTabBody.style.maxHeight = 'none';
+    elTabBody.style.flex = '0 0 auto';
+    return h;
+  };
+  try {
+    const saved = parseInt(localStorage.getItem(KEY) || '', 10);
+    if (saved >= 100) applyHeight(saved);
+  } catch (e) { /* ignore */ }
+
+  let dragStartY = 0;
+  let dragStartH = 0;
+  let dragging = false;
+
+  sp.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    dragStartY = e.clientY;
+    dragStartH = elTabBody.getBoundingClientRect().height;
+    sp.classList.add('dragging');
+    if (sp.setPointerCapture) sp.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  sp.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    applyHeight(dragStartH + (e.clientY - dragStartY));
+    schedulePlotResize();
+  });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    sp.classList.remove('dragging');
+    try {
+      const curH = Math.round(elTabBody.getBoundingClientRect().height);
+      if (curH >= 100) localStorage.setItem(KEY, String(curH));
+    } catch (e) { /* ignore */ }
+    if (S.activeTab === 'events' && typeof renderEventTimeline === 'function') {
+      renderEventTimeline();
+    }
+    schedulePlotResize();
+  };
+  sp.addEventListener('pointerup', endDrag);
+  sp.addEventListener('pointercancel', endDrag);
+  sp.addEventListener('dblclick', () => setTabBodyOpen(false));
+})();
 
 /** 容器尺寸变化后让 Plotly 重排（responsive:true 已自动处理，这里兜底） */
 let _resizeTimer = null;

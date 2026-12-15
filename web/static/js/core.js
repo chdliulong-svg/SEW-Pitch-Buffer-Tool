@@ -82,11 +82,27 @@ function toast(msg, isErr) {
   elToast._t = setTimeout(() => { elToast.hidden = true; }, isErr ? 5000 : 2600);
 }
 
-function showOverlay(text) {
+function showOverlay(text, pct) {
   elOverlayText.textContent = text || '正在解析…';
+  const prog = $('overlayProg');
+  const bar = $('overlayProgBar');
+  if (prog && bar) {
+    if (typeof pct === 'number' && isFinite(pct)) {
+      const clamped = Math.max(0, Math.min(100, pct));
+      prog.hidden = false;
+      bar.style.width = clamped.toFixed(1) + '%';
+    } else {
+      prog.hidden = true;
+      bar.style.width = '0%';
+    }
+  }
   elOverlay.hidden = false;
 }
-function hideOverlay() { elOverlay.hidden = true; }
+function hideOverlay() {
+  elOverlay.hidden = true;
+  const prog = $('overlayProg');
+  if (prog) prog.hidden = true;
+}
 
 function fmt(v, digits) {
   if (v === null || v === undefined || Number.isNaN(v)) return '—';
@@ -606,6 +622,46 @@ function closeFile(fileId) {
 /**
  * 上传并解析单个或批量 File 对象（供文件选择框与拖放共用）。
  */
+function uploadFormWithProgress(url, formData, timeoutMs, onProgress, onUploadDone) {
+  if (typeof XMLHttpRequest === 'undefined') {
+    return apiWithTimeout(url, { method: 'POST', body: formData }, timeoutMs);
+  }
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url, true);
+    xhr.timeout = timeoutMs || API_TIMEOUT_LONG;
+    if (xhr.upload) {
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0 && typeof onProgress === 'function') {
+          onProgress(ev.loaded, ev.total);
+        }
+      };
+      xhr.upload.onload = () => {
+        if (typeof onUploadDone === 'function') onUploadDone();
+      };
+    }
+    xhr.onload = () => {
+      if (xhr.status === 401) {
+        const next = encodeURIComponent(window.location.pathname + window.location.search);
+        window.location.replace('/login?next=' + next);
+        reject(new Error('登录已过期，请重新验证'));
+        return;
+      }
+      let data = null;
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (e) { /* ignore */ }
+      if (xhr.status >= 200 && xhr.status < 300 && data) {
+        resolve(data);
+      } else {
+        const detail = (data && (data.detail || data.message)) || xhr.statusText || ('HTTP ' + xhr.status);
+        reject(new Error(detail));
+      }
+    };
+    xhr.onerror = () => reject(new Error('网络连接失败，请检查服务是否运行'));
+    xhr.ontimeout = () => reject(new Error(`请求超时（>${Math.round((timeoutMs || API_TIMEOUT_LONG) / 1000)}s），文件可能过大`));
+    xhr.send(formData);
+  });
+}
+
 async function uploadFiles(fileList) {
   const ALLOWED = /\.(sec|csv)$/i;
   const all = Array.from(fileList || []);
@@ -626,15 +682,28 @@ async function uploadFiles(fileList) {
     for (let i = 0; i < valid.length; i++) {
       const f = valid[i];
       const prog = valid.length > 1 ? `(${i + 1}/${valid.length}) ` : '';
-      showOverlay(`正在上传并解析 ${prog}${f.name} …`);
+      const totalMB = f.size ? (f.size / 1048576).toFixed(1) : '';
+      showOverlay(`正在上传 ${prog}${f.name} 0%${totalMB ? ` (0.0 / ${totalMB} MB)` : ''} …`, 0);
       const fd = new FormData();
       fd.append('file', f);
       if (mp) fd.append('mapping', mp);
       try {
-        // 大文件解码可能需要较长时间
-        const ov = await apiWithTimeout('/api/upload',
-          { method: 'POST', body: fd }, API_TIMEOUT_LONG);
+        const ov = await uploadFormWithProgress(
+          '/api/upload',
+          fd,
+          API_TIMEOUT_LONG,
+          (loaded, total) => {
+            const pct = Math.min(99, Math.round((loaded / total) * 100));
+            const lMB = (loaded / 1048576).toFixed(1);
+            const tMB = (total / 1048576).toFixed(1);
+            showOverlay(`正在上传 ${prog}${f.name} ${pct}% (${lMB} / ${tMB} MB) …`, pct);
+          },
+          () => {
+            showOverlay(`上传完成，正在解码与诊断 ${prog}${f.name} …`, 100);
+          }
+        );
         const isLast = i === valid.length - 1;
+        showOverlay(`正在加载信号与事件 ${prog}${f.name} …`, 100);
         const rec = await afterLoad(ov, { activate: isLast });
         if (rec) loadedIds.push(rec.id);
       } catch (err) {
