@@ -30,6 +30,16 @@ function createSigItem(ax, g, sig, isFault, hasChildren) {
   item.dataset.group = g.group || '';
   item.dataset.fired = sig.triggered ? '1' : '0';
   item.dataset.changed = sig.changed ? '1' : '0';
+  const axTxt = ax.axis === 0 ? '主控 0' : `轴${ax.axis} ${ax.axis}`;
+  item.dataset.searchText = [axTxt, g.label || g.group || '', sig.key || '', sig.label || '', sig.code || ''].join(' ').toLowerCase();
+  item.draggable = true;
+  item.addEventListener('dragstart', (ev) => {
+    if (!ev.dataTransfer) return;
+    const payload = JSON.stringify({ axis: ax.axis, key: sig.key, label: sig.label, unit: sig.unit });
+    ev.dataTransfer.setData('application/x-spot-signal', payload);
+    ev.dataTransfer.setData('text/plain', `${ax.axis}|${sig.key}`);
+    ev.dataTransfer.effectAllowed = 'copy';
+  });
   if (noData) {
     item.title = `记录期内该段(${sig.segment || '?'})未出现对应故障字帧，恒为0不代表无故障`;
   }
@@ -90,18 +100,38 @@ function createSigItem(ax, g, sig, isFault, hasChildren) {
     item.appendChild(u);
   }
 
+  const acts = document.createElement('span');
+  acts.className = 'sig-acts';
+
   const addBtn = document.createElement('button');
-  addBtn.className = 'sig-add';
+  addBtn.className = 'sig-add sig-act-btn';
   addBtn.type = 'button';
   addBtn.textContent = '+';
-  addBtn.title = '添加到当前绘图页';
+  addBtn.title = '叠画到当前子图';
   addBtn.addEventListener('click', (ev) => {
     ev.stopPropagation();
     selectSignalItem(item, ax.axis, sig);
     addCurve({ axis: ax.axis, key: sig.key, label: sig.label,
                unit: sig.unit }, false);
   });
-  item.appendChild(addBtn);
+  acts.appendChild(addBtn);
+
+  if (ax.axis > 0) {
+    const cmp3Btn = document.createElement('button');
+    cmp3Btn.className = 'sig-act-btn sig-cmp3';
+    cmp3Btn.type = 'button';
+    cmp3Btn.textContent = '3轴';
+    cmp3Btn.title = '一键三轴同绘';
+    cmp3Btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      selectSignalItem(item, ax.axis, sig);
+      const curves = findCounterpartCurves(sig.key);
+      if (curves.length) setPageCurves(curves, true);
+      else addCurve({ axis: ax.axis, key: sig.key, label: sig.label, unit: sig.unit }, false);
+    });
+    acts.appendChild(cmp3Btn);
+  }
+  item.appendChild(acts);
 
   item.addEventListener('click', () => {
     selectSignalItem(item, ax.axis, sig);
@@ -255,11 +285,33 @@ function esc(s) {
   }[c]));
 }
 
-// 过滤（关键词 + 分类胶囊）
-$('filter').addEventListener('input', (e) => {
-  S.filterText = e.target.value.trim().toLowerCase();
-  applyFilter();
-});
+// 过滤（空格多词组合 + 分类胶囊 + 清空按钮 + Esc）
+const elFilter = $('filter');
+const elBtnClearFilter = $('btnClearFilter');
+if (elFilter) {
+  elFilter.addEventListener('input', (e) => {
+    S.filterText = e.target.value.trim().toLowerCase();
+    if (elBtnClearFilter) elBtnClearFilter.hidden = !S.filterText;
+    applyFilter();
+  });
+  elFilter.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && elFilter.value) {
+      e.preventDefault();
+      elFilter.value = '';
+      S.filterText = '';
+      if (elBtnClearFilter) elBtnClearFilter.hidden = true;
+      applyFilter();
+    }
+  });
+}
+if (elBtnClearFilter) {
+  elBtnClearFilter.addEventListener('click', () => {
+    if (elFilter) { elFilter.value = ''; elFilter.focus(); }
+    S.filterText = '';
+    elBtnClearFilter.hidden = true;
+    applyFilter();
+  });
+}
 
 const elTreePills = $('treePills');
 if (elTreePills && elTreePills.addEventListener) {
@@ -291,11 +343,13 @@ function matchSigCategory(it, cat) {
 
 function applyFilter() {
   const q = S.filterText;
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const cat = S.filterCat || 'all';
-  const activeFilter = !!(q || cat !== 'all');
+  const activeFilter = !!(tokens.length || cat !== 'all');
   elTree.querySelectorAll('.sig-item').forEach((it) => {
-    const txt = (it.textContent || '').toLowerCase();
-    const show = (!q || txt.indexOf(q) >= 0) && matchSigCategory(it, cat);
+    const hay = ((it.dataset && it.dataset.searchText) || '') + ' ' + (it.textContent || '').toLowerCase();
+    const textOk = !tokens.length || tokens.every((tk) => hay.indexOf(tk) >= 0);
+    const show = textOk && matchSigCategory(it, cat);
     it.style.display = show ? '' : 'none';
   });
   // 父字节点：若子 bit 有可见项，确保父字与子列表一并显示并展开
@@ -387,27 +441,32 @@ $('btnPlotCur').addEventListener('click', () => plotQuickThreeAxis(
   (a) => `gPitDrvCurrentInv[${a - 1}]`, '未找到电流信号', [/变桨驱动电流|驱动器电流|驱动电流/]));
 $('btnPlotBus').addEventListener('click', () => plotQuickThreeAxis(
   (a) => `gPitch${a}DCBusVoltage`, '未找到母线电压信号', [/母线电压/]));
-$('btnPlotVer').addEventListener('click', () => plotQuickThreeAxis(
-  (a) => (a === 1 ? 'gsPitchVersion' : `gsPitchVersion${a}`), '未找到变桨版本号信号', [/变桨版本/]));
-$('btnPlotType').addEventListener('click', () => plotQuickThreeAxis(
-  (a) => `AI_Pitch_Pit${a}TypeCode`, '未找到机型代号信号', [/机型代号/]));
+$('btnPlotVer').addEventListener('click', () => {
+  closeAllPopovers();
+  plotQuickThreeAxis((a) => (a === 1 ? 'gsPitchVersion' : `gsPitchVersion${a}`), '未找到变桨版本号信号', [/变桨版本/]);
+});
+$('btnPlotType').addEventListener('click', () => {
+  closeAllPopovers();
+  plotQuickThreeAxis((a) => `AI_Pitch_Pit${a}TypeCode`, '未找到机型代号信号', [/机型代号/]);
+});
+if ($('btnPlotFollowErr')) {
+  $('btnPlotFollowErr').addEventListener('click', () => {
+    closeAllPopovers();
+    if (!S.signalTree) { toast('无数据', true); return; }
+    const curves = [1, 2, 3].map((a) => ({
+      axis: a,
+      key: '__derived__:pos_err',
+      label: '位置跟随误差(给定-反馈)',
+      unit: '°',
+    }));
+    setPageCurves(curves, true);
+  });
+}
 
 function selectSignalItem(el, axis, sig) {
   elTree.querySelectorAll('.sig-item.selected').forEach((n) => n.classList.remove('selected'));
   if (el) el.classList.add('selected');
   S.selectedSignal = sig ? { axis, key: sig.key, label: sig.label, unit: sig.unit } : null;
-  const cmpBtn = $('btnCompare');
-  if (cmpBtn) {
-    if (S.selectedSignal && S.selectedSignal.label) {
-      const short = S.selectedSignal.label.length > 6
-        ? S.selectedSignal.label.slice(0, 6) + '…' : S.selectedSignal.label;
-      cmpBtn.textContent = `三轴对比·${short}`;
-      cmpBtn.title = `一键绘制「${S.selectedSignal.label}」在轴1/2/3的同图对比`;
-    } else {
-      cmpBtn.textContent = '三轴对比';
-      cmpBtn.title = '对当前选中信号画三轴同图对比；未选中时可选择预设';
-    }
-  }
 }
 
 function normalizeAxisKey(key) {
@@ -496,14 +555,6 @@ function closeAllPopovers(exceptId) {
 $('btnCompare').addEventListener('click', (e) => {
   e.stopPropagation();
   if (!S.signalTree) { toast('无数据', true); return; }
-  if (S.selectedSignal && S.selectedSignal.key) {
-    closeAllPopovers();
-    const curves = findCounterpartCurves(S.selectedSignal.key);
-    if (curves.length) {
-      setPageCurves(curves, true);
-      return;
-    }
-  }
   const menu = $('compareMenu');
   if (menu) {
     const show = !!menu.hidden;
@@ -979,4 +1030,104 @@ $('btnClear').addEventListener('click', () => {
   updateCurveCount();
   redraw();
 });
+
+// ============================================================
+// 拖拽左侧信号树条目直接投放到指定子图（底部边缘自动新建子图）
+// ============================================================
+(function setupSignalDropTarget() {
+  const host = $('plotHost');
+  if (!host || typeof host.addEventListener !== 'function') return;
+
+  let hintEl = null;
+  function ensureHint() {
+    if (!hintEl || !host.contains(hintEl)) {
+      hintEl = document.createElement('div');
+      hintEl.className = 'plot-drop-hint';
+      hintEl.hidden = true;
+      host.appendChild(hintEl);
+    }
+    return hintEl;
+  }
+  function hideHint() {
+    host.classList.remove('sig-drop-over');
+    if (hintEl) hintEl.hidden = true;
+  }
+  function isSignalDrag(ev) {
+    const types = ev.dataTransfer && ev.dataTransfer.types;
+    if (!types) return false;
+    return Array.from(types).includes('application/x-spot-signal');
+  }
+  function resolveDropTarget(clientY) {
+    const rect = host.getBoundingClientRect();
+    const yRel = clientY - rect.top;
+    const h = Math.max(1, rect.height);
+    const page = S.pages[S.curPage];
+    const subs = page ? getSubplots(page) : [];
+    const hasCurves = page ? getPageAllCurves(page).length > 0 : false;
+    if (hasCurves && yRel >= h * 0.84) {
+      return { newSub: true, subIdx: subs.length, top: Math.round(h * 0.84), height: Math.max(36, Math.round(h * 0.16) - 6) };
+    }
+    if (subs.length > 1 && S.plotEl && S.plotEl._fullLayout) {
+      const fl = S.plotEl._fullLayout;
+      const yKeys = Object.keys(fl).filter((k) => /^yaxis\d*$/.test(k) && !fl[k].overlaying);
+      yKeys.sort((a, b) => (fl[a]._offset || 0) - (fl[b]._offset || 0));
+      for (let i = 0; i < yKeys.length; i++) {
+        const ax = fl[yKeys[i]];
+        if (yRel >= ax._offset - 12 && yRel <= ax._offset + ax._length + 12) {
+          return { newSub: false, subIdx: i, top: Math.max(4, Math.round(ax._offset)), height: Math.max(40, Math.round(ax._length)) };
+        }
+      }
+      const idx = Math.min(subs.length - 1, Math.max(0, Math.floor((yRel / h) * subs.length)));
+      return { newSub: false, subIdx: idx, top: Math.round((idx / subs.length) * h) + 4, height: Math.round(h / subs.length) - 8 };
+    }
+    return { newSub: false, subIdx: 0, top: 8, height: Math.max(40, Math.round(h) - 16) };
+  }
+
+  host.addEventListener('dragover', (ev) => {
+    if (!isSignalDrag(ev)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'copy';
+    host.classList.add('sig-drop-over');
+    const tgt = resolveDropTarget(ev.clientY);
+    const el = ensureHint();
+    el.style.top = tgt.top + 'px';
+    el.style.height = tgt.height + 'px';
+    el.textContent = tgt.newSub
+      ? '＋ 释放以在下方新建子图并绘制'
+      : `释放以添加到 子图 ${tgt.subIdx + 1}`;
+    el.hidden = false;
+  });
+
+  host.addEventListener('dragleave', (ev) => {
+    if (!isSignalDrag(ev)) return;
+    if (!host.contains(ev.relatedTarget)) hideHint();
+  });
+
+  host.addEventListener('drop', (ev) => {
+    if (!isSignalDrag(ev)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const raw = ev.dataTransfer.getData('application/x-spot-signal');
+    const tgt = resolveDropTarget(ev.clientY);
+    hideHint();
+    if (!raw) return;
+    let sig = null;
+    try { sig = JSON.parse(raw); } catch (e) { return; }
+    if (!sig || !sig.key) return;
+    if (!S.pages.length) {
+      S.pages.push(makePage());
+      S.curPage = 0;
+    }
+    const page = S.pages[S.curPage];
+    if (tgt.newSub) {
+      addSubplotBelow();
+    } else {
+      const subs = getSubplots(page);
+      page.activeSub = Math.min(subs.length - 1, Math.max(0, tgt.subIdx));
+      renderSubplotsBar();
+    }
+    addCurve(sig, false);
+  });
+})();
 
