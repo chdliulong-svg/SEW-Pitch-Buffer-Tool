@@ -1220,7 +1220,7 @@ body.theme-light .stat-sub{background:#dbeafe; color:#1d4ed8;}
 .tab.has-fault .tab-cnt{background:rgba(229,72,77,.18); color:#e5484d;}
 .tab-cnt[hidden]{display:none !important;}
 .stats-tools{
-  display:flex; align-items:center; gap:10px;
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
   padding:4px 10px; border-bottom:1px solid var(--border);
   background:var(--panel2); flex-shrink:0;
 }
