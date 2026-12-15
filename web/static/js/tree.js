@@ -116,9 +116,12 @@ function createSigItem(ax, g, sig, isFault, hasChildren) {
 }
 
 function renderTree() {
-  elTree.innerHTML = '';
+  elTree.replaceChildren();
   if (!S.signalTree) {
-    elTree.innerHTML = '<div class="empty">尚未加载数据</div>';
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = '尚未加载数据';
+    elTree.replaceChildren(empty);
     return;
   }
 
@@ -543,7 +546,7 @@ function renderSubplotsBar() {
   const isFocused = !!(page && subs.length > 1 && typeof page.focusSub === 'number'
     && page.focusSub >= 0 && page.focusSub < subs.length);
   if (wrap) {
-    wrap.innerHTML = '';
+    wrap.replaceChildren();
     if (subs.length > 1) {
       subs.forEach((sp, idx) => {
         const b = document.createElement('button');
@@ -642,8 +645,7 @@ function renderPages() {
       inp.type = 'text';
       inp.className = 'page-rename';
       inp.value = p.title || ('Page' + (i + 1));
-      b.innerHTML = '';
-      b.appendChild(inp);
+      b.replaceChildren(inp);
       inp.focus();
       if (typeof inp.select === 'function') inp.select();
       const commit = (save) => {
@@ -654,8 +656,14 @@ function renderPages() {
         renderPages();
       };
       inp.addEventListener('keydown', (ke) => {
-        if (ke.key === 'Enter') { ke.preventDefault(); commit(true); }
-        else if (ke.key === 'Escape') { ke.preventDefault(); commit(false); }
+        if (ke.key === 'Enter') {
+          ke.preventDefault();
+          if (ke.isComposing || ke.keyCode === 229) return;
+          commit(true);
+        } else if (ke.key === 'Escape') {
+          ke.preventDefault();
+          commit(false);
+        }
       });
       inp.addEventListener('blur', () => commit(true));
     });
@@ -903,7 +911,7 @@ function saveCurrentAsTemplate() {
 function renderTemplateMenu() {
   const menu = $('tplMenu');
   if (!menu) return;
-  menu.innerHTML = '';
+  menu.replaceChildren();
   const saveBtn = document.createElement('button');
   saveBtn.type = 'button';
   saveBtn.className = 'pop-item';

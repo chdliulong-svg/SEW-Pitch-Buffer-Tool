@@ -633,7 +633,7 @@ function updateABBar() {
   if (!bar) return;
   if (!hasAny || !S.lastSeries) {
     bar.hidden = true;
-    bar.innerHTML = '';
+    bar.replaceChildren();
     return;
   }
   const st = computeABStats(S.lastSeries, S.pages[S.curPage], S.cursorA, S.cursorB);
@@ -785,7 +785,7 @@ $('btnPng').addEventListener('click', exportPng);
   }
 
   function showMenu(x, y, customItems) {
-    menu.innerHTML = '';
+    menu.replaceChildren();
     (customItems || buildItems()).forEach((it) => {
       if (it.sep) {
         const d = document.createElement('div');
@@ -1265,7 +1265,7 @@ function clearPlot() {
   </div>`;
   if (probe) host.appendChild(probe);
   if (S.plotEl) { try { Plotly.purge(S.plotEl); } catch (e) {} S.plotEl = null; }
-  $('statsTable').querySelector('tbody').innerHTML = '';
+  $('statsTable').querySelector('tbody').replaceChildren();
   const sh = $('statsHint');
   if (sh) sh.textContent = '';
   S.cursorA = null;
@@ -2307,7 +2307,7 @@ function updateStatsLiveValues(tVal) {
 
 function renderStats(res, explicitRange) {
   const tb = $('statsTable').querySelector('tbody');
-  tb.innerHTML = '';
+  tb.replaceChildren();
   const page = S.pages[S.curPage];
   const subs = getSubplots(page);
   const seriesMap = new Map();

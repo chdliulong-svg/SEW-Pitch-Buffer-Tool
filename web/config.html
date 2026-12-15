@@ -3,10 +3,11 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>SPOT · 配置管理</title>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
-<script>try{var _t=localStorage.getItem('pitch_theme_v1');document.documentElement.dataset.theme=(_t==='dark'||_t==='light')?_t:'light';}catch(e){}</script>
-<link rel="stylesheet" href="/static/app.css?v=20261213a">
+<script>try{var _t=localStorage.getItem('pitch_theme_v1');var _v=(_t==='dark'||_t==='light')?_t:'light';document.documentElement.dataset.theme=_v;var _m=document.querySelector('meta[name="color-scheme"]');if(_m)_m.content=_v;}catch(e){}</script>
+<link rel="stylesheet" href="/static/app.css?v=20261215a">
 <link rel="stylesheet" href="/static/config.css?v=20261214i">
 </head>
 <body>
@@ -40,6 +41,8 @@
         function setT(t){
           t=(t==='light')?'light':'dark';
           document.documentElement.dataset.theme=t;
+          var mc=document.querySelector('meta[name="color-scheme"]');
+          if(mc)mc.content=t;
           if(d)d.classList.toggle('active',t==='dark');
           if(l)l.classList.toggle('active',t==='light');
           try{localStorage.setItem('pitch_theme_v1',t);}catch(e){}

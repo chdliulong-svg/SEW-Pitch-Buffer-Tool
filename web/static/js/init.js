@@ -287,7 +287,7 @@ window.addEventListener('blur', _endShiftZoom);
       const mpResp = await apiWithTimeout('/api/mappings', {}, 10000);
       const selMap = $('selMapping');
       if (selMap && mpResp && Array.isArray(mpResp.mappings)) {
-        selMap.innerHTML = '';
+        selMap.replaceChildren();
         mpResp.mappings.forEach((m) => {
           const opt = document.createElement('option');
           opt.value = m;
@@ -333,7 +333,7 @@ window.addEventListener('blur', _endShiftZoom);
             const cur = selMap.value;
             const m2 = await apiWithTimeout('/api/mappings', {}, 5000);
             if (!m2 || !Array.isArray(m2.mappings)) return;
-            selMap.innerHTML = '';
+            selMap.replaceChildren();
             m2.mappings.forEach((m) => {
               const opt = document.createElement('option');
               opt.value = m;

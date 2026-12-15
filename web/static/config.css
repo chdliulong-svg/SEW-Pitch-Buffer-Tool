@@ -226,7 +226,7 @@
   background:var(--bg);
 }
 /* 映射配置页 / 故障位表 / 位表不设高度上限：避免表格内再套上下滚动条 */
-#paneForm .cfg-table-wrap,
+#paneForm .cfg-table-wrap{max-height:none;}
 #paneVendorFault .cfg-table-wrap,
 #paneBitTable .cfg-table-wrap{max-height:none;}
 #paneVendorFault .cfg-table-wrap{overflow:visible;}
