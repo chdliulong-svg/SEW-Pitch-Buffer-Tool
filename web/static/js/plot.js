@@ -1537,6 +1537,12 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
     return Object.assign({
       showgrid: showGrid,
       gridcolor: pt.gridColor,
+      nticks: 10,
+      minor: {
+        nticks: 4,
+        showgrid: showGrid,
+        gridcolor: pt.minorGridColor,
+      },
       zerolinecolor: pt.lineColor,
       linecolor: pt.lineColor,
       tickfont: { size: 10 },
@@ -1587,8 +1593,9 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
     const xSpec = {
       showgrid: showGrid,
       gridcolor: pt.gridColor,
+      nticks: 14,
       minor: {
-        nticks: 2,
+        nticks: 5,
         showgrid: showGrid,
         gridcolor: pt.minorGridColor,
       },
