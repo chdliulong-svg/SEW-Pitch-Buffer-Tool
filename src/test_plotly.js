@@ -344,13 +344,20 @@ chk('关闭竖线后仍无水平或粗大 spikeline',
     && CAPTURED.newPlot.layout.yaxis.showspikes === false);
 chk('关闭网格后 showgrid=false',
     CAPTURED.newPlot.layout.xaxis.showgrid === false
-    && CAPTURED.newPlot.layout.xaxis.minor.showgrid === false);
+    && CAPTURED.newPlot.layout.xaxis.minor.showgrid === false
+    && CAPTURED.newPlot.layout.yaxis.showgrid === false
+    && CAPTURED.newPlot.layout.yaxis.minor.showgrid === false);
 A.S.showGrid = true;
 A.drawPlot(mkRes(), page);
-chk('X 轴网格通过 minor nticks=2 加密一倍',
-    !!CAPTURED.newPlot.layout.xaxis.minor
-    && CAPTURED.newPlot.layout.xaxis.minor.nticks === 2
-    && CAPTURED.newPlot.layout.xaxis.minor.showgrid === true);
+chk('X 轴与 Y 轴均提高主刻度密度并开启细密次网格',
+    CAPTURED.newPlot.layout.xaxis.nticks === 14
+    && !!CAPTURED.newPlot.layout.xaxis.minor
+    && CAPTURED.newPlot.layout.xaxis.minor.nticks === 5
+    && CAPTURED.newPlot.layout.xaxis.minor.showgrid === true
+    && CAPTURED.newPlot.layout.yaxis.nticks === 10
+    && !!CAPTURED.newPlot.layout.yaxis.minor
+    && CAPTURED.newPlot.layout.yaxis.minor.nticks === 4
+    && CAPTURED.newPlot.layout.yaxis.minor.showgrid === true);
 chk('关闭触发线后 shapes 为空', CAPTURED.newPlot.layout.shapes.length === 0);
 chk('归一化模式下 Y 范围映射为 0..100',
     Math.min(...CAPTURED.newPlot.traces[0].y) === 0
