@@ -7,7 +7,7 @@
 <title>SPOT — SEW Pitch-buffer Observation Tool</title>
 <script>try{var _t=localStorage.getItem('pitch_theme_v1');var _v=(_t==='dark'||_t==='light')?_t:'light';document.documentElement.dataset.theme=_v;var _m=document.querySelector('meta[name="color-scheme"]');if(_m)_m.content=_v;}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
-<link rel="stylesheet" href="/static/app.css?v=20261215c">
+<link rel="stylesheet" href="/static/app.css?v=20261217a">
 </head>
 <body>
 
@@ -41,6 +41,7 @@
   <div class="actions">
     <label class="btn primary" for="fileInput">📂 打开 Buffer</label>
     <input type="file" id="fileInput" accept=".sec,.csv" multiple hidden>
+    <button type="button" class="btn" id="btnOnlineBuffer" title="按机型与时间在线查询带有「变桨」字样的故障与 Buffer 路径，并直接下载打开">🌐 在线 Buffer</button>
     <button class="btn" id="btnExport" disabled>💾 导出 CSV</button>
     <span class="actions-sep" aria-hidden="true"></span>
     <div class="map-group">
@@ -338,6 +339,7 @@
             <div class="empty-desc">拖入 <code>.sec</code> Buffer 或 <code>.csv</code> 解密宽表到此处，或点击下方按钮打开文件；已有数据时双击左侧信号即可作图。</div>
             <div class="empty-actions">
               <label class="btn primary" for="fileInput" id="btnEmptyOpen">📂 选择 .sec / .csv 文件</label>
+              <button type="button" class="btn" id="btnEmptyOnline">🌐 在线 Buffer 获取</button>
             </div>
           </div>
         </div>
@@ -379,6 +381,59 @@
     <button type="button" class="btn tiny" id="btnCloseFileInfo" title="关闭 (Esc)">✕ 关闭</button>
   </div>
   <div class="info-modal-body" id="fileInfoBody">—</div>
+</dialog>
+
+<!-- 在线 Buffer 获取弹窗 -->
+<dialog class="info-dialog online-dialog" id="onlineBufferModal" closedby="any" aria-labelledby="onlineBufTitle">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title" id="onlineBufTitle">🌐 在线 Buffer 获取（变桨故障）</h2>
+    <button type="button" class="btn tiny" id="btnCloseOnlineBuf" title="关闭 (Esc)">✕ 关闭</button>
+  </div>
+  <div class="online-modal-body">
+    <form class="ol-query-bar" id="onlineBufForm">
+      <label class="ol-field">
+        <span>机型</span>
+        <select id="olPlatform" class="mini-select" title="按机型平台筛选">
+          <option value="">全部机型</option>
+        </select>
+      </label>
+      <label class="ol-field">
+        <span>开始时间</span>
+        <input type="date" id="olStartDate" class="ol-input" required>
+      </label>
+      <label class="ol-field">
+        <span>结束时间</span>
+        <input type="date" id="olEndDate" class="ol-input" required>
+      </label>
+      <label class="ol-field">
+        <span>故障关键词</span>
+        <input type="text" id="olFaultKw" class="ol-input ol-kw" value="变桨" placeholder="固定含「变桨」，可追加词">
+      </label>
+      <label class="ol-field ol-field-grow">
+        <span>风场 / 路径过滤</span>
+        <input type="search" id="olFarmFilter" class="ol-input" placeholder="过滤风场 / 机组 / 路径…" autocomplete="off">
+      </label>
+      <button type="submit" class="btn primary tiny ol-submit" id="btnOlQuery">🔍 查询</button>
+    </form>
+    <div class="ol-status" id="olStatusBar">请选择机型与时间范围后点击「查询」（自动筛选包含“变桨”字样的故障）</div>
+    <div class="ol-table-wrap">
+      <table class="ev-table ol-table" id="olTable">
+        <thead>
+          <tr>
+            <th style="width:128px">发生时间</th>
+            <th style="width:58px">机型</th>
+            <th style="width:210px">故障名称</th>
+            <th style="width:185px">风场 / 机组</th>
+            <th>Buffer 路径</th>
+            <th style="width:118px">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td colspan="6" class="ol-empty-cell">点击上方「查询」获取在线变桨 Buffer 列表</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
 </dialog>
 
 <!-- 提示 -->

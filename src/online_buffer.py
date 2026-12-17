@@ -1,0 +1,422 @@
+# -*- coding: utf-8 -*-
+"""
+online_buffer.py —— D2X 在线 Buffer 索引查询与 FTP 下载模块
+
+依据 resources/BUFFER_获取说明.md 实现两段式获取流程：
+1. HTTP GET（带 JSON body）调用 D2X /v1/downloadFromHDFS2SA/getBufferFault 获取四层目录树索引
+2. 过滤包含「变桨」字样的故障条目与 buffer 路径
+3. FTP 连接 10.54.16.141:21 逐级 cwd + size() 轮询确认落盘 + retrbinary 下载到本地缓存
+"""
+
+import ftplib
+import http.client
+import json
+import os
+import re
+import time
+import urllib.parse
+
+import paths
+
+# 默认连接参数（源自 BUFFER_获取说明.md，均可用环境变量覆盖）
+DEFAULT_D2X_BASE_URL = 'http://172.18.20.4:8891'
+DEFAULT_D2X_PREFIX = '/v1/downloadFromHDFS2SA'
+DEFAULT_FTP_HOST = '10.54.16.141'
+DEFAULT_FTP_PORT = 21
+DEFAULT_FTP_USER = 'testgroup'
+DEFAULT_FTP_PASS = 'Shdq@cbl2023'
+DEFAULT_FTP_ROOT = '/D2X_temp/buffer'
+
+_COMMON_PLATFORMS = ('X1', 'X2', 'X3', 'X4', 'S1')
+_SUPPORTED_EXTS = ('.sec', '.csv')
+_TS_RE = re.compile(r'_([A-Za-z0-9-]+?)_(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})(?:_|$)')
+_TIMES_RE = re.compile(r'^次数_(\d+)_(.*)$')
+
+
+class OnlineBufferError(RuntimeError):
+    """在线 Buffer 查询或 FTP 下载异常（附带 HTTP 状态码建议）"""
+
+    def __init__(self, message, status_code=502):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _cfg():
+    try:
+        ftp_port = int(os.environ.get('D2X_FTP_PORT') or DEFAULT_FTP_PORT)
+    except ValueError:
+        ftp_port = DEFAULT_FTP_PORT
+    return {
+        'base_url': (os.environ.get('D2X_BASE_URL') or DEFAULT_D2X_BASE_URL).strip().rstrip('/'),
+        'prefix': '/' + (os.environ.get('D2X_PREFIX') or DEFAULT_D2X_PREFIX).strip().strip('/'),
+        'ftp_host': (os.environ.get('D2X_FTP_HOST') or DEFAULT_FTP_HOST).strip(),
+        'ftp_port': ftp_port,
+        'ftp_user': os.environ.get('D2X_FTP_USER') or DEFAULT_FTP_USER,
+        'ftp_pass': os.environ.get('D2X_FTP_PASS') or DEFAULT_FTP_PASS,
+        'ftp_root': '/' + (os.environ.get('D2X_FTP_ROOT') or DEFAULT_FTP_ROOT).strip().strip('/'),
+    }
+
+
+def _d2x_get_json(endpoint, payload=None, timeout=15.0):
+    """向 D2X 微服务发起 GET 请求（支持带 JSON body），返回解析后的 JSON。"""
+    cfg = _cfg()
+    u = urllib.parse.urlparse(cfg['base_url'])
+    if u.scheme not in ('http', 'https') or not u.hostname:
+        raise OnlineBufferError('D2X 服务地址配置无效: %s' % cfg['base_url'], 500)
+    base_path = u.path.rstrip('/')
+    full_path = base_path + cfg['prefix'] + '/' + endpoint.lstrip('/')
+    if u.query:
+        full_path += '?' + u.query
+
+    headers = {'Accept': 'application/json'}
+    body_bytes = None
+    if payload is not None:
+        body_bytes = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+        headers['Content-Type'] = 'application/json; charset=utf-8'
+        headers['Content-Length'] = str(len(body_bytes))
+
+    conn_cls = http.client.HTTPSConnection if u.scheme == 'https' else http.client.HTTPConnection
+    port = u.port or (443 if u.scheme == 'https' else 80)
+    conn = conn_cls(u.hostname, port, timeout=timeout)
+    try:
+        conn.request('GET', full_path, body=body_bytes, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+    except TimeoutError as exc:
+        raise OnlineBufferError('连接 D2X 服务超时（%s）' % cfg['base_url'], 504) from exc
+    except OSError as exc:
+        raise OnlineBufferError('无法连接 D2X 服务（%s）：%s' % (cfg['base_url'], exc), 502) from exc
+    finally:
+        conn.close()
+
+    if resp.status >= 400:
+        snippet = raw[:200].decode('utf-8', errors='replace').strip()
+        raise OnlineBufferError(
+            'D2X 接口返回 HTTP %d%s' % (resp.status, (': ' + snippet) if snippet else ''),
+            502,
+        )
+    try:
+        return json.loads(raw.decode('utf-8'))
+    except Exception as exc:
+        raise OnlineBufferError('D2X 返回数据非有效 JSON: %s' % exc, 502) from exc
+
+
+def _extract_platforms(data):
+    found = []
+    seen = set()
+
+    def add_p(val):
+        s = str(val or '').strip()
+        if not s or s.lower() == 'temp' or s in seen:
+            return
+        seen.add(s)
+        found.append(s)
+
+    if isinstance(data, dict):
+        # 兼容 {farm: platform} 或 {data: ...}
+        inner = data.get('data') if isinstance(data.get('data'), (dict, list)) and len(data) <= 3 else data
+        if isinstance(inner, dict):
+            for v in inner.values():
+                if isinstance(v, str):
+                    add_p(v)
+                elif isinstance(v, dict):
+                    add_p(v.get('platform') or v.get('name'))
+                elif isinstance(v, list):
+                    for item in v:
+                        if isinstance(item, str):
+                            add_p(item)
+        elif isinstance(inner, list):
+            for item in inner:
+                if isinstance(item, str):
+                    add_p(item)
+                elif isinstance(item, dict):
+                    add_p(item.get('platform') or item.get('name'))
+    elif isinstance(data, list):
+        for item in data:
+            if isinstance(item, str):
+                add_p(item)
+            elif isinstance(item, dict):
+                add_p(item.get('platform') or item.get('name'))
+    return sorted(found)
+
+
+def fetch_platforms(timeout=4.0):
+    """查询 D2X /getFarmPlatform 获取机型平台列表，连接失败时返回内置常见机型。"""
+    remote = []
+    remote_ok = False
+    err = None
+    try:
+        raw = _d2x_get_json('/getFarmPlatform', payload=None, timeout=timeout)
+        remote = _extract_platforms(raw)
+        remote_ok = True
+    except OnlineBufferError as exc:
+        err = str(exc)
+
+    merged = list(remote)
+    seen = set(merged)
+    for p in _COMMON_PLATFORMS:
+        if p not in seen:
+            merged.append(p)
+            seen.add(p)
+    return {
+        'platforms': merged,
+        'remotePlatforms': remote,
+        'remoteOk': remote_ok,
+        'error': err,
+    }
+
+
+def _parse_times_fault(times_fault):
+    m = _TIMES_RE.match(times_fault)
+    if m:
+        return int(m.group(1)), m.group(2).strip()
+    return None, times_fault.strip()
+
+
+def _parse_filename_meta(filename):
+    ext = os.path.splitext(filename)[1].lower()
+    supported = ext in _SUPPORTED_EXTS
+    m = _TS_RE.search(filename)
+    occur_time = ''
+    turbine = ''
+    if m:
+        turbine = m.group(1)
+        occur_time = '%s-%s-%s %s:%s' % (m.group(2), m.group(3), m.group(4), m.group(5), m.group(6))
+    return {
+        'ext': ext,
+        'supported': supported,
+        'occurTime': occur_time,
+        'turbine': turbine,
+    }
+
+
+def _is_temp_fallback(data):
+    if not isinstance(data, dict) or list(data.keys()) != ['temp']:
+        return False
+    p = data.get('temp')
+    return isinstance(p, dict) and list(p.keys()) == ['temp']
+
+
+def query_pitch_buffers(start_date, end_date, platform='', fault='变桨', farm=''):
+    """
+    调用 D2X /getBufferFault 查询带「变桨」字样的故障与 FTP buffer 路径列表。
+
+    始终确保返回条目中包含「变桨」字样（同时匹配用户输入的额外关键字）。
+    """
+    s_date = (start_date or '').strip()
+    e_date = (end_date or '').strip()
+    if not s_date or not e_date:
+        raise OnlineBufferError('请指定开始和结束日期', 400)
+    if s_date > e_date:
+        raise OnlineBufferError('开始日期不能晚于结束日期', 400)
+
+    plat_filter = (platform or '').strip()
+    farm_filter = (farm or '').strip()
+    raw_fault = (fault or '').strip() or '变桨'
+    # 始终要求包含「变桨」字样，若用户输入了附加关键字一并按空格分词匹配
+    tokens = [t.lower() for t in raw_fault.split() if t.strip()]
+    if not any('变桨' in t for t in tokens):
+        tokens.insert(0, '变桨')
+
+    payload = {
+        'date_range': [s_date, e_date],
+        'platform': plat_filter,
+        'fault': raw_fault,
+        'farm_id_desc': farm_filter,
+    }
+    data = _d2x_get_json('/getBufferFault', payload=payload, timeout=20.0)
+    cfg = _cfg()
+    ftp_root = cfg['ftp_root'].rstrip('/')
+
+    warning = None
+    if _is_temp_fallback(data):
+        warning = 'D2X 接口返回兜底结构（temp/temp），可能是代理丢弃了 GET 请求体或该时段无匹配记录'
+        return {'items': [], 'platforms': list(_COMMON_PLATFORMS), 'total': 0, 'warning': warning}
+
+    if not isinstance(data, dict):
+        return {'items': [], 'platforms': list(_COMMON_PLATFORMS), 'total': 0, 'warning': None}
+
+    items = []
+    seen_platforms = set()
+    for month, plat_map in data.items():
+        if not isinstance(plat_map, dict) or str(month).lower() == 'temp':
+            continue
+        month_s = str(month)
+        for plat, fault_map in plat_map.items():
+            if not isinstance(fault_map, dict) or str(plat).lower() == 'temp':
+                continue
+            plat_s = str(plat)
+            seen_platforms.add(plat_s)
+            if plat_filter and plat_s.lower() != plat_filter.lower():
+                continue
+            for times_fault, farm_map in fault_map.items():
+                if not isinstance(farm_map, dict) or str(times_fault).lower() == 'temp':
+                    continue
+                tf_s = str(times_fault)
+                fault_count, fault_name = _parse_times_fault(tf_s)
+                for farm_name, files in farm_map.items():
+                    if not isinstance(files, list) or str(farm_name).lower() == 'temp':
+                        continue
+                    farm_s = str(farm_name)
+                    if farm_filter and farm_filter.lower() not in farm_s.lower():
+                        continue
+                    farm_id = farm_s.split('_', 1)[0]
+                    for fname in files:
+                        fn_s = str(fname or '').strip()
+                        if not fn_s or fn_s.lower() == 'temp':
+                            continue
+                        hay = (tf_s + ' ' + fn_s).lower()
+                        if not all(tok in hay for tok in tokens):
+                            continue
+                        fmeta = _parse_filename_meta(fn_s)
+                        ftp_path = '%s/%s/%s/%s/%s/%s' % (ftp_root, month_s, plat_s, tf_s, farm_s, fn_s)
+                        items.append({
+                            'month': month_s,
+                            'platform': plat_s,
+                            'timesFault': tf_s,
+                            'faultCount': fault_count,
+                            'faultName': fault_name,
+                            'farm': farm_s,
+                            'farmId': farm_id,
+                            'filename': fn_s,
+                            'ext': fmeta['ext'],
+                            'supported': fmeta['supported'],
+                            'occurTime': fmeta['occurTime'],
+                            'turbine': fmeta['turbine'],
+                            'ftpPath': ftp_path,
+                        })
+
+    items.sort(key=lambda r: (r['occurTime'], r['month'], r['filename']), reverse=True)
+    return {
+        'items': items,
+        'platforms': sorted(seen_platforms | set(_COMMON_PLATFORMS)),
+        'total': len(items),
+        'warning': warning,
+    }
+
+
+def _validate_segment(name, label):
+    s = str(name or '').strip()
+    if not s or '/' in s or '\\' in s or s in ('.', '..') or '..' in s:
+        raise OnlineBufferError('非法的路径段(%s): %r' % (label, name), 400)
+    return s
+
+
+def download_buffer_from_ftp(
+    month,
+    platform,
+    times_fault,
+    farm,
+    filename,
+    dest_dir=None,
+    retries=6,
+    poll_interval=1.5,
+):
+    """
+    通过 FTP 从 10.54.16.141 下载指定 Buffer 文件到本地目录。
+
+    步骤：逐级 cwd 探测 → size() 轮询确认 HDFS 已落盘 → retrbinary 下载并校验字节数。
+    返回 (local_path, file_size, cached)。
+    """
+    seg_month = _validate_segment(month, 'month')
+    seg_plat = _validate_segment(platform, 'platform')
+    seg_tf = _validate_segment(times_fault, 'timesFault')
+    seg_farm = _validate_segment(farm, 'farm')
+    seg_file = _validate_segment(filename, 'filename')
+
+    ext = os.path.splitext(seg_file)[1].lower()
+    if ext not in _SUPPORTED_EXTS:
+        raise OnlineBufferError('暂不支持直接打开该格式 (%s)，仅支持 .sec / .csv' % (ext or '未知'), 400)
+
+    farm_id = seg_farm.split('_', 1)[0]
+    safe_farm = ''.join(c for c in farm_id if c.isalnum() or c in '._-')[:40] or 'farm'
+    base_dir = dest_dir or paths.out_path('_online_cache')
+    target_dir = os.path.join(base_dir, safe_farm)
+    os.makedirs(target_dir, exist_ok=True)
+    # 保留原始文件名（去除极端非法字符）以便日志与排查识别
+    safe_file = seg_file.replace(':', '_')
+    dst = os.path.join(target_dir, safe_file)
+
+    cfg = _cfg()
+    ftp = ftplib.FTP()
+    ftp.encoding = 'utf-8'
+    try:
+        try:
+            ftp.connect(cfg['ftp_host'], cfg['ftp_port'], timeout=20)
+            ftp.login(cfg['ftp_user'], cfg['ftp_pass'])
+            ftp.set_pasv(True)
+        except Exception as exc:
+            raise OnlineBufferError(
+                '连接或登录 FTP (%s:%d) 失败: %s' % (cfg['ftp_host'], cfg['ftp_port'], exc),
+                502,
+            ) from exc
+
+        try:
+            ftp.cwd(cfg['ftp_root'])
+            for part in (seg_month, seg_plat, seg_tf, seg_farm):
+                ftp.cwd(part)
+        except ftplib.error_perm as exc:
+            raise OnlineBufferError('FTP 目录不存在或无权限 (%s/%s): %s' % (seg_tf, seg_farm, exc), 404) from exc
+
+        remote_size = None
+        last_err = None
+        attempts = max(1, int(retries))
+        for idx in range(attempts):
+            try:
+                remote_size = ftp.size(seg_file)
+                if remote_size is not None and remote_size > 0:
+                    break
+            except ftplib.all_errors as exc:
+                last_err = exc
+            if idx + 1 < attempts:
+                time.sleep(max(0.1, float(poll_interval)))
+
+        if remote_size is None or remote_size <= 0:
+            # 某些 FTP 服务器可能不支持 SIZE，用 MLSD/NLST 兜底存在性后再尝试 RETR
+            try:
+                names = ftp.nlst()
+            except ftplib.all_errors:
+                names = []
+            if seg_file not in names:
+                raise OnlineBufferError(
+                    'FTP 文件尚未就绪或不存在 (%s)%s' % (seg_file, (': ' + str(last_err)) if last_err else ''),
+                    404,
+                )
+
+        if remote_size and os.path.isfile(dst) and os.path.getsize(dst) == remote_size:
+            return dst, int(remote_size), True
+
+        tmp = dst + '.part'
+        try:
+            with open(tmp, 'wb') as f:
+                ftp.retrbinary('RETR ' + seg_file, f.write, blocksize=262144)
+            got_size = os.path.getsize(tmp)
+            if remote_size and got_size != remote_size:
+                raise OnlineBufferError(
+                    'FTP 下载不完整: 期望 %d 字节，实际 %d 字节' % (remote_size, got_size),
+                    502,
+                )
+            os.replace(tmp, dst)
+            return dst, int(got_size), False
+        except OnlineBufferError:
+            if os.path.isfile(tmp):
+                try:
+                    os.remove(tmp)
+                except Exception:
+                    pass
+            raise
+        except Exception as exc:
+            if os.path.isfile(tmp):
+                try:
+                    os.remove(tmp)
+                except Exception:
+                    pass
+            raise OnlineBufferError('FTP 下载失败 (%s): %s' % (seg_file, exc), 502) from exc
+    finally:
+        try:
+            ftp.quit()
+        except Exception:
+            try:
+                ftp.close()
+            except Exception:
+                pass

@@ -512,3 +512,279 @@ function onConfigSyncMsg(d) {
     } catch (e) {}
   });
 })();
+
+// ============================================================
+// 在线 Buffer 获取（D2X 索引查询 + FTP 自动下载打开）
+// ============================================================
+(function setupOnlineBufferModal() {
+  const modal = $('onlineBufferModal');
+  const btnOpen = $('btnOnlineBuffer');
+  const btnEmptyOpen = $('btnEmptyOnline');
+  const btnClose = $('btnCloseOnlineBuf');
+  const form = $('onlineBufForm');
+  const selPlat = $('olPlatform');
+  const inpStart = $('olStartDate');
+  const inpEnd = $('olEndDate');
+  const inpFault = $('olFaultKw');
+  const inpFilter = $('olFarmFilter');
+  const btnQuery = $('btnOlQuery');
+  const statusEl = $('olStatusBar');
+  const tableEl = $('olTable');
+  const tbody = tableEl ? tableEl.querySelector('tbody') : null;
+  if (!modal || !form || !tbody) return;
+
+  let allItems = [];
+  let platformsLoaded = false;
+
+  const fmtDate = (d) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  if (inpStart && inpEnd && !inpStart.value && !inpEnd.value) {
+    const now = new Date();
+    const past = new Date(now.getTime() - 30 * 86400 * 1000);
+    inpEnd.value = fmtDate(now);
+    inpStart.value = fmtDate(past);
+  }
+
+  function setStatus(msg, cls) {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    statusEl.className = 'ol-status' + (cls ? ' ' + cls : '');
+  }
+
+  function populatePlatforms(plats) {
+    if (!selPlat || !Array.isArray(plats)) return;
+    const prev = selPlat.value;
+    const opts = [new Option('全部机型', '')];
+    plats.forEach((p) => {
+      if (p) opts.push(new Option(p, p));
+    });
+    selPlat.replaceChildren(...opts);
+    if (prev && plats.includes(prev)) selPlat.value = prev;
+  }
+
+  async function ensurePlatforms() {
+    if (platformsLoaded) return;
+    platformsLoaded = true;
+    try {
+      const resp = await apiWithTimeout('/api/online/platforms', {}, 6000);
+      if (resp && Array.isArray(resp.platforms)) {
+        populatePlatforms(resp.platforms);
+      }
+    } catch (e) { /* 静默回退默认列表 */ }
+  }
+
+  function showModal() {
+    if (typeof closeAllPopovers === 'function') closeAllPopovers();
+    ensurePlatforms();
+    if (typeof modal.showModal === 'function') {
+      if (!modal.open) modal.showModal();
+    } else {
+      modal.hidden = false;
+    }
+  }
+
+  function closeModal() {
+    if (typeof modal.close === 'function') {
+      if (modal.open) modal.close();
+    } else {
+      modal.hidden = true;
+    }
+  }
+
+  if (btnOpen) btnOpen.addEventListener('click', showModal);
+  if (btnEmptyOpen) btnEmptyOpen.addEventListener('click', showModal);
+  if (btnClose) btnClose.addEventListener('click', closeModal);
+  if (typeof HTMLDialogElement !== 'undefined' && !('closedBy' in HTMLDialogElement.prototype)) {
+    const outside = (e) => {
+      const r = modal.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    modal.addEventListener('pointerdown', (e) => { pressedOutside = outside(e); });
+    modal.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) closeModal(); });
+  }
+
+  async function openOnlineItem(it, triggerBtn) {
+    if (!it.supported) {
+      toast(`暂不支持直接解析 ${it.ext || '该'} 格式，请下载 .sec 或 .csv`, true);
+      return;
+    }
+    if (triggerBtn) triggerBtn.disabled = true;
+    showOverlay(`正在从 FTP 下载并解码 ${it.filename} …`);
+    try {
+      const ov = await apiWithTimeout('/api/online/open', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          month: it.month,
+          platform: it.platform,
+          timesFault: it.timesFault,
+          farm: it.farm,
+          filename: it.filename,
+          mapping: currentMappingName() || null,
+        }),
+      }, API_TIMEOUT_LONG);
+      closeModal();
+      await afterLoad(ov, { activate: true });
+    } catch (err) {
+      toast('在线打开失败：' + err.message, true);
+      setStatus('下载或打开失败：' + err.message, 'err');
+    } finally {
+      hideOverlay();
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  }
+
+  function renderOnlineTable() {
+    const kw = (inpFilter && inpFilter.value ? inpFilter.value : '').trim().toLowerCase();
+    const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
+    const list = tokens.length
+      ? allItems.filter((it) => {
+          const hay = [it.occurTime, it.platform, it.faultName, it.farm, it.turbine, it.ftpPath, it.filename]
+            .join(' ').toLowerCase();
+          return tokens.every((t) => hay.indexOf(t) >= 0);
+        })
+      : allItems;
+
+    if (!list.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 6;
+      td.className = 'ol-empty-cell';
+      td.textContent = allItems.length ? '当前过滤条件下无匹配记录' : '该时间与机型范围内未查到带有“变桨”字样的 Buffer 记录';
+      tr.appendChild(td);
+      tbody.replaceChildren(tr);
+      return;
+    }
+
+    const rows = list.map((it) => {
+      const tr = document.createElement('tr');
+
+      const tdTime = document.createElement('td');
+      tdTime.style.fontFamily = 'var(--mono)';
+      tdTime.textContent = it.occurTime || `批次 ${it.month}`;
+      tr.appendChild(tdTime);
+
+      const tdPlat = document.createElement('td');
+      tdPlat.style.fontFamily = 'var(--mono)';
+      tdPlat.textContent = it.platform || '—';
+      tr.appendChild(tdPlat);
+
+      const tdFault = document.createElement('td');
+      const fSpan = document.createElement('span');
+      fSpan.className = 'ol-fault-name';
+      fSpan.textContent = it.faultName || it.timesFault || '—';
+      tdFault.appendChild(fSpan);
+      if (typeof it.faultCount === 'number') {
+        const cSpan = document.createElement('span');
+        cSpan.className = 'ol-fault-cnt';
+        cSpan.textContent = `${it.faultCount}次`;
+        tdFault.appendChild(cSpan);
+      }
+      tr.appendChild(tdFault);
+
+      const tdFarm = document.createElement('td');
+      tdFarm.textContent = it.turbine ? `${it.farm} · ${it.turbine}` : (it.farm || '—');
+      tdFarm.title = tdFarm.textContent;
+      tr.appendChild(tdFarm);
+
+      const tdPath = document.createElement('td');
+      tdPath.className = 'ol-path-cell';
+      tdPath.textContent = it.ftpPath || it.filename;
+      tdPath.title = it.ftpPath || it.filename;
+      tr.appendChild(tdPath);
+
+      const tdAct = document.createElement('td');
+      const acts = document.createElement('span');
+      acts.className = 'ol-acts';
+
+      const btnGo = document.createElement('button');
+      btnGo.type = 'button';
+      btnGo.className = it.supported ? 'btn primary tiny' : 'btn tiny';
+      btnGo.textContent = it.supported ? '打开' : (it.ext || '不支持');
+      btnGo.disabled = !it.supported;
+      btnGo.title = it.supported ? '从 FTP 自动下载并打开此 Buffer 文件' : 'SPOT 仅支持直接解析 .sec / .csv';
+      btnGo.addEventListener('click', () => openOnlineItem(it, btnGo));
+      acts.appendChild(btnGo);
+
+      const btnCopy = document.createElement('button');
+      btnCopy.type = 'button';
+      btnCopy.className = 'btn tiny';
+      btnCopy.textContent = '复制路径';
+      btnCopy.title = '复制 FTP 完整路径';
+      btnCopy.addEventListener('click', async () => {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(it.ftpPath || it.filename);
+            toast('已复制 Buffer 路径');
+          }
+        } catch (e) {
+          toast('复制失败，请悬停路径手动复制', true);
+        }
+      });
+      acts.appendChild(btnCopy);
+      tdAct.appendChild(acts);
+      tr.appendChild(tdAct);
+
+      return tr;
+    });
+    tbody.replaceChildren(...rows);
+  }
+
+  async function runQuery(ev) {
+    if (ev) ev.preventDefault();
+    const startDate = inpStart ? inpStart.value : '';
+    const endDate = inpEnd ? inpEnd.value : '';
+    const platform = selPlat ? selPlat.value : '';
+    const fault = (inpFault && inpFault.value ? inpFault.value.trim() : '') || '变桨';
+    if (inpFault && !inpFault.value.includes('变桨')) {
+      inpFault.value = fault.includes('变桨') ? fault : ('变桨 ' + fault);
+    }
+    if (!startDate || !endDate) {
+      setStatus('请选择开始与结束日期', 'err');
+      return;
+    }
+    if (btnQuery) btnQuery.disabled = true;
+    setStatus('正在向 D2X 查询「变桨」故障索引，请稍候…');
+    try {
+      const resp = await apiWithTimeout('/api/online/query', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          startDate,
+          endDate,
+          platform,
+          fault: (inpFault && inpFault.value.trim()) || '变桨',
+          farm: '',
+        }),
+      }, 30000);
+      allItems = Array.isArray(resp.items) ? resp.items : [];
+      if (Array.isArray(resp.platforms) && resp.platforms.length) {
+        populatePlatforms(resp.platforms);
+      }
+      renderOnlineTable();
+      if (resp.warning) {
+        setStatus(resp.warning, 'err');
+      } else {
+        setStatus(`共查到 ${allItems.length} 条带有“变桨”字样的 Buffer 记录（点击“打开”自动从 FTP 下载解析）`, 'ok');
+      }
+    } catch (err) {
+      allItems = [];
+      renderOnlineTable();
+      setStatus('查询失败：' + err.message, 'err');
+      toast('在线查询失败：' + err.message, true);
+    } finally {
+      if (btnQuery) btnQuery.disabled = false;
+    }
+  }
+
+  form.addEventListener('submit', runQuery);
+  if (inpFilter) {
+    inpFilter.addEventListener('input', renderOnlineTable);
+  }
+})();
