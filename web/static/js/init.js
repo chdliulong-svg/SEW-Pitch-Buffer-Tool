@@ -533,6 +533,7 @@ function onConfigSyncMsg(d) {
   const btnQuery = $('btnOlQuery');
   const statusEl = $('olStatusBar');
   const tableEl = $('olTable');
+  const colGroup = $('olColGroup');
   const tbody = tableEl ? tableEl.querySelector('tbody') : null;
   const colTime = $('olColTime');
   const colPlat = $('olColPlat');
@@ -550,6 +551,106 @@ function onConfigSyncMsg(d) {
   let isFullscreen = false;
   let sortKey = 'occurTime';
   let sortAsc = false;
+  let suppressSortUntil = 0;
+
+  const COL_WIDTH_STORAGE_KEY = 'spot_ol_col_widths_v1';
+  const DEFAULT_COL_WIDTHS = [132, 84, 280, 410, 270, 86];
+
+  function loadSavedColWidths() {
+    if (!colGroup || !tableEl) return;
+    try {
+      const raw = localStorage.getItem(COL_WIDTH_STORAGE_KEY);
+      if (!raw) return;
+      const arr = JSON.parse(raw);
+      const cols = Array.from(colGroup.children);
+      if (!Array.isArray(arr) || arr.length !== cols.length) return;
+      let total = 0;
+      arr.forEach((w, idx) => {
+        const px = Math.max(56, Math.round(Number(w) || DEFAULT_COL_WIDTHS[idx]));
+        cols[idx].style.width = `${px}px`;
+        total += px;
+      });
+      tableEl.style.minWidth = '0';
+      tableEl.style.width = `${total}px`;
+    } catch (e) { /* 忽略无效持久化列宽 */ }
+  }
+
+  function saveColWidths(widths) {
+    try {
+      localStorage.setItem(COL_WIDTH_STORAGE_KEY, JSON.stringify(widths));
+    } catch (e) { /* 忽略存储异常 */ }
+  }
+
+  function resetColWidths() {
+    if (!colGroup || !tableEl) return;
+    const cols = Array.from(colGroup.children);
+    DEFAULT_COL_WIDTHS.forEach((w, idx) => {
+      if (cols[idx]) cols[idx].style.width = `${w}px`;
+    });
+    tableEl.style.minWidth = '';
+    tableEl.style.width = '';
+    try { localStorage.removeItem(COL_WIDTH_STORAGE_KEY); } catch (e) { /* noop */ }
+  }
+
+  function setupColumnResizers() {
+    if (!tableEl || !colGroup) return;
+    loadSavedColWidths();
+    const cols = Array.from(colGroup.children);
+    const ths = Array.from(tableEl.querySelectorAll('thead tr.ol-hdr-titles th'));
+    ths.forEach((th, colIdx) => {
+      if (colIdx >= ths.length - 1 || !cols[colIdx]) return;
+      const resizer = document.createElement('span');
+      resizer.className = 'ol-col-resizer';
+      resizer.title = '左右拖动调整列宽，双击恢复默认列宽';
+      resizer.addEventListener('click', (ev) => ev.stopPropagation());
+      resizer.addEventListener('dblclick', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        resetColWidths();
+      });
+      resizer.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const startX = ev.clientX;
+        const snapWidths = ths.map((h, j) => Math.max(56, Math.round(h.getBoundingClientRect().width) || DEFAULT_COL_WIDTHS[j] || 100));
+        const applyWidths = () => {
+          cols.forEach((c, j) => { c.style.width = `${snapWidths[j]}px`; });
+          const total = snapWidths.reduce((a, b) => a + b, 0);
+          tableEl.style.minWidth = '0';
+          tableEl.style.width = `${total}px`;
+        };
+        applyWidths();
+        const startW = snapWidths[colIdx];
+        const minW = colIdx === 1 ? 64 : 80;
+        let moved = false;
+        resizer.classList.add('dragging');
+        document.body.style.cursor = 'col-resize';
+
+        const onMove = (me) => {
+          const dx = me.clientX - startX;
+          if (Math.abs(dx) > 2) moved = true;
+          snapWidths[colIdx] = Math.max(minW, Math.round(startW + dx));
+          applyWidths();
+        };
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          resizer.classList.remove('dragging');
+          document.body.style.cursor = '';
+          if (moved) {
+            suppressSortUntil = Date.now() + 200;
+            saveColWidths(snapWidths);
+          }
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+      th.appendChild(resizer);
+    });
+  }
+  setupColumnResizers();
 
   function setFullscreen(on) {
     isFullscreen = !!on;
@@ -755,6 +856,7 @@ function onConfigSyncMsg(d) {
   if (tableEl) {
     tableEl.querySelectorAll('th.ol-sort[data-sort]').forEach((th) => {
       th.addEventListener('click', () => {
+        if (Date.now() < suppressSortUntil) return;
         const key = th.dataset.sort;
         if (!key) return;
         if (sortKey === key) sortAsc = !sortAsc;
@@ -841,6 +943,12 @@ function onConfigSyncMsg(d) {
       return;
     }
 
+    const actualFaultCounts = new Map();
+    list.forEach((it) => {
+      const fn = itemFaultText(it);
+      if (fn) actualFaultCounts.set(fn, (actualFaultCounts.get(fn) || 0) + 1);
+    });
+
     const rows = list.map((it) => {
       const tr = document.createElement('tr');
       tr.title = `${it.filename}\n双击或点击「打开」自动下载并解析`;
@@ -858,15 +966,20 @@ function onConfigSyncMsg(d) {
       const tdFault = document.createElement('td');
       const fWrap = document.createElement('div');
       fWrap.className = 'ol-fault-wrap';
+      const fName = itemFaultText(it);
       const fSpan = document.createElement('span');
       fSpan.className = 'ol-fault-name';
-      fSpan.textContent = itemFaultText(it) || '—';
-      fSpan.title = itemFaultText(it);
+      fSpan.textContent = fName || '—';
+      fSpan.title = fName;
       fWrap.appendChild(fSpan);
-      if (typeof it.faultCount === 'number') {
+      const actualCnt = actualFaultCounts.get(fName);
+      if (typeof actualCnt === 'number') {
         const cSpan = document.createElement('span');
         cSpan.className = 'ol-fault-cnt';
-        cSpan.textContent = `${it.faultCount}次`;
+        cSpan.textContent = `${actualCnt}次`;
+        cSpan.title = (typeof it.faultCount === 'number' && it.faultCount !== actualCnt)
+          ? `当前列表实际 ${actualCnt} 条（D2X 目录索引标注 ${it.faultCount} 次）`
+          : `当前列表共 ${actualCnt} 条`;
         fWrap.appendChild(cSpan);
       }
       tdFault.appendChild(fWrap);
@@ -879,7 +992,7 @@ function onConfigSyncMsg(d) {
       tr.appendChild(tdFarm);
 
       const tdFile = document.createElement('td');
-      tdFile.className = 'ol-mono ol-ellipsis';
+      tdFile.className = 'ol-ellipsis';
       tdFile.textContent = it.filename || '—';
       tdFile.title = it.filename || '';
       tr.appendChild(tdFile);
