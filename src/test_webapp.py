@@ -366,6 +366,159 @@ def run_tests(base):
     st_after, _, _ = req_auth('GET', f'/api/session/{reloaded_sid}')
     assert st_after == 404, f'expected deleted sid {reloaded_sid} to return 404, got {st_after}'
 
+    # 7c. 在线 Buffer 获取模块与 API（模拟 D2X GET+JSON 与 FTP 下载打开）
+    import http.server as _http_srv
+    import threading as _thr
+    import tempfile as _tmp
+    import ftplib as _ftplib
+    import online_buffer as OB
+
+    _mock_req_bodies = []
+
+    class _MockD2XHandler(_http_srv.BaseHTTPRequestHandler):
+        def do_GET(self):
+            ln = int(self.headers.get('Content-Length') or 0)
+            body = self.rfile.read(ln).decode('utf-8') if ln else ''
+            _mock_req_bodies.append((self.path, body))
+            if self.path.endswith('/getFarmPlatform'):
+                out = {'F337_云南罗平': 'X1', 'F374_示例风场': 'X3'}
+            elif self.path.endswith('/getBufferFault'):
+                out = {
+                    '202608': {
+                        'X1': {
+                            '次数_0043_偏航电机供电保护异常故障': {
+                                'F337_云南罗平西风电场二期': [
+                                    '偏航电机供电保护异常故障_F337b8_2026_11_16_11_15_60032_E.sec'
+                                ]
+                            },
+                            '次数_0012_轴1变桨电机过载故障': {
+                                'F337_云南罗平西风电场二期': [
+                                    '轴1变桨电机过载故障_F337b8_2026_11_18_09_20_10012_E.sec'
+                                ]
+                            },
+                        },
+                        'X3': {
+                            '次数_0005_变桨通讯超时': {
+                                'F374_测试风场': [
+                                    '变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec'
+                                ]
+                            }
+                        },
+                    }
+                }
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            raw_out = json.dumps(out, ensure_ascii=False).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(raw_out)))
+            self.end_headers()
+            self.wfile.write(raw_out)
+
+        def log_message(self, *args):
+            pass
+
+    _d2x_srv = _http_srv.ThreadingHTTPServer(('127.0.0.1', 0), _MockD2XHandler)
+    _d2x_port = _d2x_srv.server_address[1]
+    _thr.Thread(target=_d2x_srv.serve_forever, daemon=True).start()
+    _old_d2x_env = os.environ.get('D2X_BASE_URL')
+    os.environ['D2X_BASE_URL'] = f'http://127.0.0.1:{_d2x_port}'
+    try:
+        st, _, raw = req_auth('GET', '/api/online/platforms')
+        assert st == 200
+        plats = json.loads(raw)
+        assert plats['remoteOk'] is True and 'X1' in plats['platforms'] and 'X3' in plats['platforms']
+
+        st, _, raw = req_auth('POST', '/api/online/query', {
+            'startDate': '2026-11-01', 'endDate': '2026-11-30',
+            'platform': 'X3', 'fault': '变桨', 'farm': '',
+        })
+        assert st == 200, raw
+        qres = json.loads(raw)
+        assert qres['total'] == 1, qres
+        assert qres['items'][0]['platform'] == 'X3'
+        assert '变桨' in qres['items'][0]['faultName']
+        assert qres['items'][0]['occurTime'] == '2026-11-26 13:14'
+        assert qres['items'][0]['ftpPath'] == '/D2X_temp/buffer/202608/X3/次数_0005_变桨通讯超时/F374_测试风场/变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec'
+        assert any(p.endswith('/getBufferFault') and '"变桨"' in b for p, b in _mock_req_bodies)
+
+        # 验证不限机型时仍严格过滤掉不含“变桨”字样的故障
+        st, _, raw = req_auth('POST', '/api/online/query', {
+            'startDate': '2026-11-01', 'endDate': '2026-11-30',
+            'platform': '', 'fault': '偏航', 'farm': '',
+        })
+        assert st == 200
+        assert json.loads(raw)['total'] == 0
+
+        # 模拟 FTP size() 轮询与 retrbinary 下载并通过 /api/online/open 解码打开
+        class _FakeFTP:
+            def __init__(self):
+                self.cwds = []
+                self.size_calls = 0
+                self.encoding = 'utf-8'
+            def connect(self, host, port, timeout=20): pass
+            def login(self, user, pwd): pass
+            def set_pasv(self, v): pass
+            def cwd(self, p): self.cwds.append(p)
+            def size(self, fn):
+                self.size_calls += 1
+                if self.size_calls == 1:
+                    raise _ftplib.error_perm('550 not ready yet')
+                return len(sec_bytes)
+            def retrbinary(self, cmd, cb, blocksize=262144):
+                cb(sec_bytes)
+            def quit(self): pass
+            def close(self): pass
+
+        _orig_ftp = OB.ftplib.FTP
+        OB.ftplib.FTP = _FakeFTP
+        try:
+            with _tmp.TemporaryDirectory() as _ol_dir:
+                local_p, got_sz, cached = OB.download_buffer_from_ftp(
+                    '202608', 'X3', '次数_0005_变桨通讯超时', 'F374_测试风场',
+                    '变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec',
+                    dest_dir=_ol_dir, retries=2, poll_interval=0.05,
+                )
+                assert got_sz == len(sec_bytes) and cached is False and os.path.isfile(local_p)
+                _, got_sz2, cached2 = OB.download_buffer_from_ftp(
+                    '202608', 'X3', '次数_0005_变桨通讯超时', 'F374_测试风场',
+                    '变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec',
+                    dest_dir=_ol_dir, retries=2, poll_interval=0.05,
+                )
+                assert cached2 is True and got_sz2 == len(sec_bytes)
+
+            st, _, raw = req_auth('POST', '/api/online/open', {
+                'month': '202608', 'platform': 'X3',
+                'timesFault': '次数_0005_变桨通讯超时',
+                'farm': 'F374_测试风场',
+                'filename': '变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec',
+                'mapping': 'X3',
+            })
+            assert st == 200, raw
+            ol_ov = json.loads(raw)
+            assert ol_ov['sessionId'] and ol_ov['onlineSource']['fileSize'] == len(sec_bytes)
+            req_auth('DELETE', f"/api/session/{ol_ov['sessionId']}")
+
+            # 非法路径段应返回 400
+            st, _, _ = req_auth('POST', '/api/online/open', {
+                'month': '../etc', 'platform': 'X3',
+                'timesFault': '次数_0005_变桨通讯超时',
+                'farm': 'F374_测试风场',
+                'filename': 'a.sec',
+            })
+            assert st == 400
+        finally:
+            OB.ftplib.FTP = _orig_ftp
+    finally:
+        _d2x_srv.shutdown()
+        _d2x_srv.server_close()
+        if _old_d2x_env is None:
+            os.environ.pop('D2X_BASE_URL', None)
+        else:
+            os.environ['D2X_BASE_URL'] = _old_d2x_env
+
     # 8. 退出登录失效旧 Cookie
     st, _, _ = req_auth('POST', '/api/logout')
     assert st == 200

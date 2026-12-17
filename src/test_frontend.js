@@ -606,6 +606,16 @@ chk('Electron 标题拼接：v2.5.0 (d85ea40) 形式，缺项时降级', (() => 
     && compose(null) === core + ' — Electron 版';
 })());
 
+/* ---------- 在线 Buffer 获取弹窗 ---------- */
+chk('主界面提供在线 Buffer 获取按钮与原生 <dialog> 列表弹窗',
+    htmlSrc.indexOf('id="btnOnlineBuffer"') !== -1
+    && /<dialog[^>]*id="onlineBufferModal"[^>]*closedby="any"/.test(htmlSrc)
+    && ['onlineBufForm', 'olPlatform', 'olStartDate', 'olEndDate', 'olFaultKw', 'olTable']
+      .every((id) => htmlSrc.indexOf('id="' + id + '"') !== -1)
+    && /function setupOnlineBufferModal|setupOnlineBufferModal\(\)/.test(initJsSrc)
+    && /\/api\/online\/query/.test(initJsSrc)
+    && /\/api\/online\/open/.test(initJsSrc));
+
 console.log('');
 console.log('结果: ' + pass + ' 通过, ' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

@@ -590,6 +590,77 @@ async def upload(file: UploadFile = File(...), mapping: str | None = Form(None))
     return JSONResponse(_overview(res, sid, name))
 
 
+# ============================================================
+# 在线 Buffer 获取（D2X 索引查询 + FTP 下载）
+# ============================================================
+class OnlineQueryReq(BaseModel):
+    startDate: str
+    endDate: str
+    platform: str = ''
+    fault: str = '变桨'
+    farm: str = ''
+
+
+class OnlineOpenReq(BaseModel):
+    month: str
+    platform: str
+    timesFault: str
+    farm: str
+    filename: str
+    mapping: str | None = None
+
+
+@app.get('/api/online/platforms')
+async def online_platforms():
+    import online_buffer
+    return await run_in_threadpool(online_buffer.fetch_platforms)
+
+
+@app.post('/api/online/query')
+async def online_query(req: OnlineQueryReq):
+    import online_buffer
+    try:
+        res = await run_in_threadpool(
+            online_buffer.query_pitch_buffers,
+            req.startDate, req.endDate,
+            req.platform, req.fault, req.farm,
+        )
+        return JSONResponse(res)
+    except online_buffer.OnlineBufferError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+@app.post('/api/online/open')
+async def online_open(req: OnlineOpenReq):
+    import online_buffer
+    try:
+        local_path, file_size, cached = await run_in_threadpool(
+            online_buffer.download_buffer_from_ftp,
+            req.month, req.platform, req.timesFault, req.farm, req.filename,
+        )
+    except online_buffer.OnlineBufferError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+    if req.filename.lower().endswith('.csv'):
+        import csv_source
+        if not csv_source.is_buffer_csv(local_path):
+            raise HTTPException(
+                400, 'CSV 格式不支持：需要主控 buffer 解密宽表（首列为 Timestamp）')
+
+    sid, res = await run_in_threadpool(
+        _decode_and_register, local_path, req.filename, mapping_config=req.mapping)
+    ov = _overview(res, sid, req.filename)
+    ov['onlineSource'] = {
+        'ftpPath': '%s/%s/%s/%s/%s/%s' % (
+            online_buffer._cfg()['ftp_root'].rstrip('/'),
+            req.month, req.platform, req.timesFault, req.farm, req.filename,
+        ),
+        'fileSize': file_size,
+        'cached': cached,
+    }
+    return JSONResponse(ov)
+
+
 class ReloadReq(BaseModel):
     mapping: str | None = None
     vendor: str | dict | None = None

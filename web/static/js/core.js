@@ -987,7 +987,7 @@ if (typeof window !== 'undefined') {
   if (btnLight) btnLight.addEventListener('click', () => applyTheme('light'));
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('storage', (ev) => {
-      if (ev.key === THEME_KEY && (ev.newValue === 'light' || ev.newValue === 'dark') && ev.newValue !== S.theme) {
+      if (ev.key === THEME_STORAGE_KEY && (ev.newValue === 'light' || ev.newValue === 'dark') && ev.newValue !== S.theme) {
         applyTheme(ev.newValue);
       }
     });
