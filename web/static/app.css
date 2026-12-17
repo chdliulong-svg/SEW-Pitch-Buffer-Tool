@@ -1262,7 +1262,16 @@ body.theme-light .stat-sub{background:#dbeafe; color:#1d4ed8;}
 .plot-drop-hint[hidden]{display:none !important;}
 
 /* ---------- 在线 Buffer 获取弹窗 ---------- */
-dialog.online-dialog{width:min(1080px, 95vw); max-height:86vh;}
+dialog.online-dialog{
+  width:min(1380px, 94vw); max-width:96vw;
+  height:min(860px, 90vh); max-height:92vh;
+}
+dialog.online-dialog.is-fullscreen{
+  width:100vw; max-width:100vw;
+  height:100vh; max-height:100vh;
+  border-radius:0; border:none; margin:0;
+}
+.info-modal-acts{display:inline-flex; align-items:center; gap:6px; flex-shrink:0;}
 .online-modal-body{
   display:flex; flex-direction:column; min-height:0; flex:1;
   overflow:hidden;
@@ -1276,7 +1285,17 @@ dialog.online-dialog{width:min(1080px, 95vw); max-height:86vh;}
   display:flex; flex-direction:column; gap:3px;
   font-size:11px; color:var(--text-dim);
 }
-.ol-field-grow{flex:1 1 180px; min-width:160px;}
+.ol-field-lbl{
+  display:flex; align-items:center; justify-content:space-between; gap:6px;
+}
+.ol-field-hint{font-size:10.5px; opacity:.8;}
+.ol-mode-sel{
+  height:18px; padding:0 4px; border-radius:3px;
+  border:1px solid var(--border); background:var(--bg); color:var(--text);
+  font-size:10.5px; font-family:inherit; cursor:pointer; outline:none;
+}
+.ol-mode-sel:focus{border-color:var(--accent);}
+.ol-field-grow{flex:1 1 170px; min-width:155px;}
 .ol-input{
   height:28px; padding:3px 8px; border-radius:4px;
   background:var(--bg); color:var(--text); border:1px solid var(--border);

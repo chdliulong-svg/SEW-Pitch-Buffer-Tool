@@ -204,11 +204,19 @@ def _is_temp_fallback(data):
     return isinstance(p, dict) and list(p.keys()) == ['temp']
 
 
-def query_pitch_buffers(start_date, end_date, platform='', fault='变桨', farm=''):
+def query_pitch_buffers(
+    start_date,
+    end_date,
+    platform='',
+    fault='变桨',
+    farm='',
+    exclude_fault='',
+    fault_mode='or',
+):
     """
-    调用 D2X /getBufferFault 查询带「变桨」字样的故障与 FTP buffer 路径列表。
+    调用 D2X /getBufferFault 查询故障与 FTP buffer 路径列表。
 
-    始终确保返回条目中包含「变桨」字样（同时匹配用户输入的额外关键字）。
+    支持空格分隔的多关键词正向过滤（fault，支持 'or' 任一 / 'and' 全部）与反向排除（exclude_fault，匹配任一即排除）。
     """
     s_date = (start_date or '').strip()
     e_date = (end_date or '').strip()
@@ -219,16 +227,22 @@ def query_pitch_buffers(start_date, end_date, platform='', fault='变桨', farm=
 
     plat_filter = (platform or '').strip()
     farm_filter = (farm or '').strip()
-    raw_fault = (fault or '').strip() or '变桨'
-    # 始终要求包含「变桨」字样，若用户输入了附加关键字一并按空格分词匹配
-    tokens = [t.lower() for t in raw_fault.split() if t.strip()]
-    if not any('变桨' in t for t in tokens):
-        tokens.insert(0, '变桨')
+    raw_fault = ('变桨' if fault is None else str(fault)).strip()
+    raw_exclude = ('' if exclude_fault is None else str(exclude_fault)).strip()
+    mode = 'and' if str(fault_mode or '').strip().lower() == 'and' else 'or'
+
+    include_tokens = [t.lower() for t in raw_fault.split() if t.strip()]
+    exclude_tokens = [t.lower() for t in raw_exclude.split() if t.strip()]
+
+    # D2X 接口 fault 仅支持单个子串；多词 OR 或空条件时传空由本地全量过滤，多词 AND 或单词可先透传首词提速
+    d2x_fault = ''
+    if len(include_tokens) == 1 or (mode == 'and' and len(include_tokens) > 1):
+        d2x_fault = include_tokens[0]
 
     payload = {
         'date_range': [s_date, e_date],
         'platform': plat_filter,
-        'fault': raw_fault,
+        'fault': d2x_fault,
         'farm_id_desc': farm_filter,
     }
     raw_data = _d2x_get_json('/getBufferFault', payload=payload, timeout=20.0)
@@ -273,8 +287,15 @@ def query_pitch_buffers(start_date, end_date, platform='', fault='变桨', farm=
                         fn_s = str(fname or '').strip()
                         if not fn_s or fn_s.lower() == 'temp':
                             continue
-                        hay = (tf_s + ' ' + fn_s).lower()
-                        if not all(tok in hay for tok in tokens):
+                        hay = ((fault_name or tf_s) + ' ' + fn_s).lower()
+                        if include_tokens:
+                            if mode == 'and':
+                                if not all(tok in hay for tok in include_tokens):
+                                    continue
+                            else:
+                                if not any(tok in hay for tok in include_tokens):
+                                    continue
+                        if exclude_tokens and any(tok in hay for tok in exclude_tokens):
                             continue
                         fmeta = _parse_filename_meta(fn_s)
                         ftp_path = '%s/%s/%s/%s/%s/%s' % (ftp_root, month_s, plat_s, tf_s, farm_s, fn_s)

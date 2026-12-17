@@ -598,6 +598,8 @@ class OnlineQueryReq(BaseModel):
     endDate: str
     platform: str = ''
     fault: str = '变桨'
+    excludeFault: str = '润滑'
+    faultMode: str = 'or'
     farm: str = ''
 
 
@@ -624,6 +626,7 @@ async def online_query(req: OnlineQueryReq):
             online_buffer.query_pitch_buffers,
             req.startDate, req.endDate,
             req.platform, req.fault, req.farm,
+            req.excludeFault, req.faultMode,
         )
         return JSONResponse(res)
     except online_buffer.OnlineBufferError as exc:
