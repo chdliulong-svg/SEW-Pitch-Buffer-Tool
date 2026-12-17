@@ -29,7 +29,7 @@ DEFAULT_FTP_ROOT = '/D2X_temp/buffer'
 
 _COMMON_PLATFORMS = ('X1', 'X2', 'X3', 'X4', 'S1')
 _SUPPORTED_EXTS = ('.sec', '.csv')
-_TS_RE = re.compile(r'_([A-Za-z0-9-]+?)_(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})(?:_|$)')
+_TS_RE = re.compile(r'_([A-Za-z0-9-]+?)_(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})(?:_|\.|$)')
 _TIMES_RE = re.compile(r'^次数_(\d+)_(.*)$')
 
 
@@ -101,6 +101,20 @@ def _d2x_get_json(endpoint, payload=None, timeout=15.0):
         raise OnlineBufferError('D2X 返回数据非有效 JSON: %s' % exc, 502) from exc
 
 
+def _unwrap(raw):
+    """剥离 D2X 统一响应信封 {"code": 200, "data": ..., "msg": ...}。"""
+    if isinstance(raw, dict) and 'data' in raw and (
+        'code' in raw or 'msg' in raw or 'message' in raw or 'status' in raw
+    ):
+        code = raw.get('code')
+        inner = raw.get('data')
+        if code is not None and code not in (200, 0, '200', '0') and inner is None:
+            msg = raw.get('msg') or raw.get('message') or ('code=%s' % code)
+            raise OnlineBufferError('D2X 接口返回业务错误: %s' % msg, 502)
+        return inner
+    return raw
+
+
 def _extract_platforms(data):
     found = []
     seen = set()
@@ -112,27 +126,19 @@ def _extract_platforms(data):
         seen.add(s)
         found.append(s)
 
-    if isinstance(data, dict):
-        # 兼容 {farm: platform} 或 {data: ...}
-        inner = data.get('data') if isinstance(data.get('data'), (dict, list)) and len(data) <= 3 else data
-        if isinstance(inner, dict):
-            for v in inner.values():
-                if isinstance(v, str):
-                    add_p(v)
-                elif isinstance(v, dict):
-                    add_p(v.get('platform') or v.get('name'))
-                elif isinstance(v, list):
-                    for item in v:
-                        if isinstance(item, str):
-                            add_p(item)
-        elif isinstance(inner, list):
-            for item in inner:
-                if isinstance(item, str):
-                    add_p(item)
-                elif isinstance(item, dict):
-                    add_p(item.get('platform') or item.get('name'))
-    elif isinstance(data, list):
-        for item in data:
+    inner = _unwrap(data)
+    if isinstance(inner, dict):
+        for v in inner.values():
+            if isinstance(v, str):
+                add_p(v)
+            elif isinstance(v, dict):
+                add_p(v.get('platform') or v.get('name'))
+            elif isinstance(v, list):
+                for item in v:
+                    if isinstance(item, str):
+                        add_p(item)
+    elif isinstance(inner, list):
+        for item in inner:
             if isinstance(item, str):
                 add_p(item)
             elif isinstance(item, dict):
@@ -191,9 +197,10 @@ def _parse_filename_meta(filename):
 
 
 def _is_temp_fallback(data):
-    if not isinstance(data, dict) or list(data.keys()) != ['temp']:
+    inner = _unwrap(data)
+    if not isinstance(inner, dict) or list(inner.keys()) != ['temp']:
         return False
-    p = data.get('temp')
+    p = inner.get('temp')
     return isinstance(p, dict) and list(p.keys()) == ['temp']
 
 
@@ -224,7 +231,8 @@ def query_pitch_buffers(start_date, end_date, platform='', fault='变桨', farm=
         'fault': raw_fault,
         'farm_id_desc': farm_filter,
     }
-    data = _d2x_get_json('/getBufferFault', payload=payload, timeout=20.0)
+    raw_data = _d2x_get_json('/getBufferFault', payload=payload, timeout=20.0)
+    data = _unwrap(raw_data)
     cfg = _cfg()
     ftp_root = cfg['ftp_root'].rstrip('/')
 
