@@ -437,11 +437,11 @@
       <table class="ev-table ol-table" id="olTable">
         <thead>
           <tr class="ol-hdr-titles">
-            <th class="ol-sort" data-sort="occurTime" style="width:138px">发生时间 <span class="ol-sort-ind">▼</span></th>
-            <th class="ol-sort" data-sort="platform" style="width:94px">机型 <span class="ol-sort-ind"></span></th>
-            <th class="ol-sort" data-sort="faultName" style="width:290px">故障名称 <span class="ol-sort-ind"></span></th>
-            <th class="ol-sort" data-sort="farm" style="width:270px">风场 <span class="ol-sort-ind"></span></th>
-            <th class="ol-sort" data-sort="turbine" style="width:110px">机组 <span class="ol-sort-ind"></span></th>
+            <th class="ol-sort" data-sort="occurTime" style="width:136px">发生时间 <span class="ol-sort-ind">▼</span></th>
+            <th class="ol-sort" data-sort="platform" style="width:88px">机型 <span class="ol-sort-ind"></span></th>
+            <th class="ol-sort" data-sort="faultName" style="width:260px">故障名称 <span class="ol-sort-ind"></span></th>
+            <th class="ol-sort" data-sort="farm" style="width:240px">风场 <span class="ol-sort-ind"></span></th>
+            <th class="ol-sort" data-sort="filename">Buffer 名称 <span class="ol-sort-ind"></span></th>
             <th style="width:86px; text-align:center;">操作</th>
           </tr>
           <tr class="ol-hdr-filters">
@@ -459,7 +459,7 @@
                 <input type="search" id="olColFarmTxt" class="ol-col-ctl ol-col-sub" placeholder="关键字" title="按风场号/名称过滤">
               </div>
             </th>
-            <th><select id="olColTurbine" class="ol-col-ctl" title="按机组筛选"><option value="">全部</option></select></th>
+            <th><input type="search" id="olColFilename" class="ol-col-ctl" placeholder="文件名 / 机组关键字（空格分隔）…" title="按 Buffer 文件名或机组号过滤（多词空格隔开）"></th>
             <th style="text-align:center;"><button type="button" class="btn tiny ol-col-reset" id="btnOlResetFilters" title="清空各列筛选条件" disabled>清空筛选</button></th>
           </tr>
         </thead>

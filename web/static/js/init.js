@@ -540,7 +540,7 @@ function onConfigSyncMsg(d) {
   const colFaultTxt = $('olColFaultTxt');
   const colFarm = $('olColFarm');
   const colFarmTxt = $('olColFarmTxt');
-  const colTurbine = $('olColTurbine');
+  const colFilename = $('olColFilename');
   const btnResetCols = $('btnOlResetFilters');
   if (!modal || !form || !tbody) return;
 
@@ -666,7 +666,7 @@ function onConfigSyncMsg(d) {
       faultTxt: (colFaultTxt && colFaultTxt.value ? colFaultTxt.value : '').trim().toLowerCase(),
       farm: colFarm ? colFarm.value : '',
       farmTxt: (colFarmTxt && colFarmTxt.value ? colFarmTxt.value : '').trim().toLowerCase(),
-      turbine: colTurbine ? colTurbine.value : '',
+      filename: (colFilename && colFilename.value ? colFilename.value : '').trim().toLowerCase(),
     };
   }
 
@@ -700,8 +700,10 @@ function onConfigSyncMsg(d) {
       const hay = (it.farm || '').toLowerCase();
       if (!tokens.every((t) => hay.includes(t))) return false;
     }
-    if (skipKey !== 'turbine' && flt.turbine) {
-      if ((it.turbine || '') !== flt.turbine) return false;
+    if (skipKey !== 'filename' && flt.filename) {
+      const tokens = flt.filename.split(/\s+/).filter(Boolean);
+      const hay = (it.filename || '').toLowerCase();
+      if (!tokens.every((t) => hay.includes(t))) return false;
     }
     return true;
   }
@@ -729,11 +731,11 @@ function onConfigSyncMsg(d) {
     syncCascadeSelect(colPlat, '全部', allItems.filter((it) => matchFilters(it, flt, 'plat')), (it) => it.platform || '', flt.plat);
     syncCascadeSelect(colFault, '全部故障', allItems.filter((it) => matchFilters(it, flt, 'fault')), itemFaultText, flt.fault);
     syncCascadeSelect(colFarm, '全部风场', allItems.filter((it) => matchFilters(it, flt, 'farm')), (it) => it.farm || '', flt.farm);
-    syncCascadeSelect(colTurbine, '全部', allItems.filter((it) => matchFilters(it, flt, 'turbine')), (it) => it.turbine || '', flt.turbine);
     if (colTime) colTime.classList.toggle('active-flt', !!flt.time);
     if (colFaultTxt) colFaultTxt.classList.toggle('active-flt', !!flt.faultTxt);
     if (colFarmTxt) colFarmTxt.classList.toggle('active-flt', !!flt.farmTxt);
-    const hasAny = !!(flt.time || flt.plat || flt.fault || flt.faultTxt || flt.farm || flt.farmTxt || flt.turbine);
+    if (colFilename) colFilename.classList.toggle('active-flt', !!flt.filename);
+    const hasAny = !!(flt.time || flt.plat || flt.fault || flt.faultTxt || flt.farm || flt.farmTxt || flt.filename);
     if (btnResetCols) btnResetCols.disabled = !hasAny;
     return hasAny;
   }
@@ -745,7 +747,7 @@ function onConfigSyncMsg(d) {
     if (colFaultTxt) colFaultTxt.value = '';
     if (colFarm) colFarm.value = '';
     if (colFarmTxt) colFarmTxt.value = '';
-    if (colTurbine) colTurbine.value = '';
+    if (colFilename) colFilename.value = '';
     renderOnlineTable();
   }
   if (btnResetCols) btnResetCols.addEventListener('click', resetColumnFilters);
@@ -876,11 +878,11 @@ function onConfigSyncMsg(d) {
       tdFarm.title = it.farm || '';
       tr.appendChild(tdFarm);
 
-      const tdTurb = document.createElement('td');
-      tdTurb.className = 'ol-mono ol-ellipsis';
-      tdTurb.textContent = it.turbine || '—';
-      tdTurb.title = it.turbine || '';
-      tr.appendChild(tdTurb);
+      const tdFile = document.createElement('td');
+      tdFile.className = 'ol-mono ol-ellipsis';
+      tdFile.textContent = it.filename || '—';
+      tdFile.title = it.filename || '';
+      tr.appendChild(tdFile);
 
       const tdAct = document.createElement('td');
       const acts = document.createElement('span');
@@ -962,10 +964,10 @@ function onConfigSyncMsg(d) {
   if (selFaultMode) {
     selFaultMode.addEventListener('change', () => { if (hasQueried) runQuery(); });
   }
-  [colTime, colFaultTxt, colFarmTxt].forEach((el) => {
+  [colTime, colFaultTxt, colFarmTxt, colFilename].forEach((el) => {
     if (el) el.addEventListener('input', renderOnlineTable);
   });
-  [colPlat, colFault, colFarm, colTurbine].forEach((el) => {
+  [colPlat, colFault, colFarm].forEach((el) => {
     if (el) el.addEventListener('change', renderOnlineTable);
   });
 })();
