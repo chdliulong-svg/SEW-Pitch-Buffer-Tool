@@ -611,11 +611,14 @@ chk('主界面提供在线 Buffer 获取按钮与原生 <dialog> 列表弹窗',
     htmlSrc.indexOf('id="btnOnlineBuffer"') !== -1
     && /<dialog[^>]*id="onlineBufferModal"[^>]*closedby="any"/.test(htmlSrc)
     && ['onlineBufForm', 'olPlatform', 'olStartDate', 'olEndDate', 'olFaultKw', 'olExcludeKw', 'olFaultMode',
-        'btnOnlineFullscreen', 'olTable', 'olColTime', 'olColPlat', 'olColFault', 'olColFarm', 'olColTurbine', 'btnOlResetFilters']
+        'btnOnlineFullscreen', 'olTable', 'olColTime', 'olColPlat', 'olColFault', 'olColFarm', 'olColFilename', 'btnOlResetFilters']
       .every((id) => htmlSrc.indexOf('id="' + id + '"') !== -1)
     && /id="olFaultKw"[^>]*value="变桨"/.test(htmlSrc)
     && /id="olExcludeKw"[^>]*value="润滑"/.test(htmlSrc)
     && htmlSrc.indexOf('>Buffer 路径<') === -1
+    && htmlSrc.indexOf('data-sort="turbine"') === -1
+    && htmlSrc.indexOf('data-sort="filename"') !== -1
+    && htmlSrc.indexOf('Buffer 名称') !== -1
     && /function setupOnlineBufferModal|setupOnlineBufferModal\(\)/.test(initJsSrc)
     && /is-fullscreen/.test(initJsSrc)
     && /\/api\/online\/query/.test(initJsSrc)
