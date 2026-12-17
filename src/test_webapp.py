@@ -405,7 +405,12 @@ def run_tests(base):
                                     'F374_测试风场': [
                                         '变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec'
                                     ]
-                                }
+                                },
+                                '次数_0008_变桨轴承自动润滑故障': {
+                                    'F374_测试风场': [
+                                        '变桨轴承自动润滑故障_F374b16_2026_11_27_08_30_300315_E.sec'
+                                    ]
+                                },
                             },
                         }
                     },
@@ -459,13 +464,43 @@ def run_tests(base):
         csv_item = next(x for x in qall['items'] if x['ext'] == '.csv')
         assert csv_item['occurTime'] == '2026-11-18 09:20', csv_item
 
-        # 验证不限机型时仍严格过滤掉不含“变桨”字样的故障
+        # 验证手动修改正向过滤（偏航）及多词正/反向组合过滤
         st, _, raw = req_auth('POST', '/api/online/query', {
             'startDate': '2026-11-01', 'endDate': '2026-11-30',
             'platform': '', 'fault': '偏航', 'farm': '',
         })
         assert st == 200
-        assert json.loads(raw)['total'] == 0
+        qyaw = json.loads(raw)
+        assert qyaw['total'] == 1 and '偏航' in qyaw['items'][0]['faultName'], qyaw
+
+        # 反向过滤默认排除“润滑”；清空反向过滤后应包含润滑记录
+        st, _, raw = req_auth('POST', '/api/online/query', {
+            'startDate': '2026-11-01', 'endDate': '2026-11-30',
+            'platform': 'X3', 'fault': '变桨', 'excludeFault': '', 'farm': '',
+        })
+        assert st == 200
+        assert json.loads(raw)['total'] == 2
+
+        # 正向多词 OR + 反向多词空格隔开排除（润滑 通讯）
+        st, _, raw = req_auth('POST', '/api/online/query', {
+            'startDate': '2026-11-01', 'endDate': '2026-11-30',
+            'platform': '', 'fault': '变桨 偏航', 'faultMode': 'or',
+            'excludeFault': '润滑 通讯', 'farm': '',
+        })
+        assert st == 200
+        qcombo = json.loads(raw)
+        assert qcombo['total'] == 2, qcombo
+        assert {x['faultName'] for x in qcombo['items']} == {'轴1变桨电机过载故障', '偏航电机供电保护异常故障'}
+
+        # 正向多词 AND（必须同时包含 变桨 与 过载）
+        st, _, raw = req_auth('POST', '/api/online/query', {
+            'startDate': '2026-11-01', 'endDate': '2026-11-30',
+            'platform': '', 'fault': '变桨 过载', 'faultMode': 'and',
+            'excludeFault': '润滑', 'farm': '',
+        })
+        assert st == 200
+        qand = json.loads(raw)
+        assert qand['total'] == 1 and qand['items'][0]['faultName'] == '轴1变桨电机过载故障', qand
 
         # 模拟 FTP size() 轮询与 retrbinary 下载并通过 /api/online/open 解码打开
         class _FakeFTP:

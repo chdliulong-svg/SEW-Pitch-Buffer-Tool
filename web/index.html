@@ -7,7 +7,7 @@
 <title>SPOT — SEW Pitch-buffer Observation Tool</title>
 <script>try{var _t=localStorage.getItem('pitch_theme_v1');var _v=(_t==='dark'||_t==='light')?_t:'light';document.documentElement.dataset.theme=_v;var _m=document.querySelector('meta[name="color-scheme"]');if(_m)_m.content=_v;}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
-<link rel="stylesheet" href="/static/app.css?v=20261217b">
+<link rel="stylesheet" href="/static/app.css?v=20261217c">
 </head>
 <body>
 
@@ -41,7 +41,7 @@
   <div class="actions">
     <label class="btn primary" for="fileInput">📂 打开 Buffer</label>
     <input type="file" id="fileInput" accept=".sec,.csv" multiple hidden>
-    <button type="button" class="btn" id="btnOnlineBuffer" title="按机型与时间在线查询带有「变桨」字样的故障与 Buffer 路径，并直接下载打开">🌐 在线 Buffer</button>
+    <button type="button" class="btn" id="btnOnlineBuffer" title="按机型、时间与正/反向关键词在线查询并下载打开 Buffer">🌐 在线 Buffer</button>
     <button class="btn" id="btnExport" disabled>💾 导出 CSV</button>
     <span class="actions-sep" aria-hidden="true"></span>
     <div class="map-group">
@@ -386,8 +386,11 @@
 <!-- 在线 Buffer 获取弹窗 -->
 <dialog class="info-dialog online-dialog" id="onlineBufferModal" closedby="any" aria-labelledby="onlineBufTitle">
   <div class="info-modal-head">
-    <h2 class="info-modal-title" id="onlineBufTitle">🌐 在线 Buffer 获取（变桨故障）</h2>
-    <button type="button" class="btn tiny" id="btnCloseOnlineBuf" title="关闭 (Esc)">✕ 关闭</button>
+    <h2 class="info-modal-title" id="onlineBufTitle">🌐 在线 Buffer 获取</h2>
+    <div class="info-modal-acts">
+      <button type="button" class="btn tiny" id="btnOnlineFullscreen" title="切换全屏显示" aria-pressed="false">⛶ 全屏</button>
+      <button type="button" class="btn tiny" id="btnCloseOnlineBuf" title="关闭 (Esc)">✕ 关闭</button>
+    </div>
   </div>
   <div class="online-modal-body">
     <form class="ol-query-bar" id="onlineBufForm">
@@ -410,13 +413,26 @@
         <button type="button" class="pill" data-days="7">近7天</button>
         <button type="button" class="pill active" data-days="30">近30天</button>
       </div>
+      <div class="ol-field ol-field-grow">
+        <span class="ol-field-lbl">
+          <span>正向过滤</span>
+          <select id="olFaultMode" class="ol-mode-sel" title="多关键词匹配方式（默认：包含任一词）">
+            <option value="or" selected>含任一词</option>
+            <option value="and">含全部词</option>
+          </select>
+        </span>
+        <input type="search" id="olFaultKw" class="ol-input" value="变桨" placeholder="默认「变桨」，可修改，多词空格隔开" title="正向过滤关键词：默认“变桨”，可手动修改或留空，多关键词用空格隔开">
+      </div>
       <label class="ol-field ol-field-grow">
-        <span>故障关键词</span>
-        <input type="text" id="olFaultKw" class="ol-input" value="变桨" placeholder="固定含「变桨」，可追加词">
+        <span class="ol-field-lbl">
+          <span>反向过滤</span>
+          <span class="ol-field-hint">排除任一词</span>
+        </span>
+        <input type="search" id="olExcludeKw" class="ol-input" value="润滑" placeholder="默认「润滑」，多词空格隔开，清空不排除" title="反向过滤关键词：默认“润滑”，包含任一词的记录将被排除，多关键词用空格隔开">
       </label>
       <button type="submit" class="btn primary tiny ol-submit" id="btnOlQuery">🔍 查询</button>
     </form>
-    <div class="ol-status" id="olStatusBar">请选择机型与时间范围后点击「查询」（自动筛选包含“变桨”字样的故障）</div>
+    <div class="ol-status" id="olStatusBar">请设置条件后点击「查询」（正向默认「变桨」、反向排除「润滑」，均可用空格增加关键词）</div>
     <div class="ol-table-wrap">
       <table class="ev-table ol-table" id="olTable">
         <thead>

@@ -610,11 +610,14 @@ chk('Electron 标题拼接：v2.5.0 (d85ea40) 形式，缺项时降级', (() => 
 chk('主界面提供在线 Buffer 获取按钮与原生 <dialog> 列表弹窗',
     htmlSrc.indexOf('id="btnOnlineBuffer"') !== -1
     && /<dialog[^>]*id="onlineBufferModal"[^>]*closedby="any"/.test(htmlSrc)
-    && ['onlineBufForm', 'olPlatform', 'olStartDate', 'olEndDate', 'olFaultKw', 'olTable',
-        'olColTime', 'olColPlat', 'olColFault', 'olColFarm', 'olColTurbine', 'btnOlResetFilters']
+    && ['onlineBufForm', 'olPlatform', 'olStartDate', 'olEndDate', 'olFaultKw', 'olExcludeKw', 'olFaultMode',
+        'btnOnlineFullscreen', 'olTable', 'olColTime', 'olColPlat', 'olColFault', 'olColFarm', 'olColTurbine', 'btnOlResetFilters']
       .every((id) => htmlSrc.indexOf('id="' + id + '"') !== -1)
+    && /id="olFaultKw"[^>]*value="变桨"/.test(htmlSrc)
+    && /id="olExcludeKw"[^>]*value="润滑"/.test(htmlSrc)
     && htmlSrc.indexOf('>Buffer 路径<') === -1
     && /function setupOnlineBufferModal|setupOnlineBufferModal\(\)/.test(initJsSrc)
+    && /is-fullscreen/.test(initJsSrc)
     && /\/api\/online\/query/.test(initJsSrc)
     && /\/api\/online\/open/.test(initJsSrc));
 

@@ -520,13 +520,16 @@ function onConfigSyncMsg(d) {
   const modal = $('onlineBufferModal');
   const btnOpen = $('btnOnlineBuffer');
   const btnEmptyOpen = $('btnEmptyOnline');
+  const btnFullscreen = $('btnOnlineFullscreen');
   const btnClose = $('btnCloseOnlineBuf');
   const form = $('onlineBufForm');
   const selPlat = $('olPlatform');
   const inpStart = $('olStartDate');
   const inpEnd = $('olEndDate');
   const quickDates = $('olQuickDates');
+  const selFaultMode = $('olFaultMode');
   const inpFault = $('olFaultKw');
+  const inpExclude = $('olExcludeKw');
   const btnQuery = $('btnOlQuery');
   const statusEl = $('olStatusBar');
   const tableEl = $('olTable');
@@ -543,8 +546,23 @@ function onConfigSyncMsg(d) {
 
   let allItems = [];
   let platformsLoaded = false;
+  let hasQueried = false;
+  let isFullscreen = false;
   let sortKey = 'occurTime';
   let sortAsc = false;
+
+  function setFullscreen(on) {
+    isFullscreen = !!on;
+    modal.classList.toggle('is-fullscreen', isFullscreen);
+    if (btnFullscreen) {
+      btnFullscreen.setAttribute('aria-pressed', String(isFullscreen));
+      btnFullscreen.textContent = isFullscreen ? '🗗 还原' : '⛶ 全屏';
+      btnFullscreen.title = isFullscreen ? '退出全屏，恢复默认窗口大小' : '切换全屏显示';
+    }
+  }
+  if (btnFullscreen) {
+    btnFullscreen.addEventListener('click', () => setFullscreen(!isFullscreen));
+  }
 
   const fmtDate = (d) => {
     const y = d.getFullYear();
@@ -778,6 +796,15 @@ function onConfigSyncMsg(d) {
     }
   }
 
+  function describeQueryFilters() {
+    const pos = inpFault ? inpFault.value.trim() : '';
+    const neg = inpExclude ? inpExclude.value.trim() : '';
+    const mode = selFaultMode && selFaultMode.value === 'and' ? 'and' : 'or';
+    const posTokens = pos ? pos.split(/\s+/).filter(Boolean) : [];
+    const posModeTag = posTokens.length > 1 ? (mode === 'and' ? ' [全部词]' : ' [任一词]') : '';
+    return `正向「${pos || '全部'}」${posModeTag} · 反向排除「${neg || '无'}」`;
+  }
+
   function renderOnlineTable() {
     const flt = getColFilters();
     const hasAnyFilter = syncAllColumnControls(flt);
@@ -793,10 +820,11 @@ function onConfigSyncMsg(d) {
       return sortAsc ? cmp : -cmp;
     });
 
+    const filterDesc = describeQueryFilters();
     if (allItems.length) {
       const info = hasAnyFilter
-        ? `共查到 ${allItems.length} 条 · 列筛选命中 ${list.length} 条（点击“打开”或双击行自动下载解析）`
-        : `共查到 ${allItems.length} 条带有“变桨”字样的 Buffer 记录（点击“打开”或双击行自动下载解析）`;
+        ? `共查到 ${allItems.length} 条（${filterDesc}）· 列筛选命中 ${list.length} 条（双击行或点击“打开”）`
+        : `共查到 ${allItems.length} 条（${filterDesc}）（点击“打开”或双击行自动下载解析）`;
       setStatus(info, 'ok');
     }
 
@@ -805,7 +833,7 @@ function onConfigSyncMsg(d) {
       const td = document.createElement('td');
       td.colSpan = 6;
       td.className = 'ol-empty-cell';
-      td.textContent = allItems.length ? '当前列筛选条件下无匹配记录' : '该时间与机型范围内未查到带有“变桨”字样的 Buffer 记录';
+      td.textContent = allItems.length ? '当前列筛选条件下无匹配记录' : `未查到符合条件（${filterDesc}）的 Buffer 记录`;
       tr.appendChild(td);
       tbody.replaceChildren(tr);
       return;
@@ -886,16 +914,16 @@ function onConfigSyncMsg(d) {
     const startDate = inpStart ? inpStart.value : '';
     const endDate = inpEnd ? inpEnd.value : '';
     const platform = selPlat ? selPlat.value : '';
-    const fault = (inpFault && inpFault.value ? inpFault.value.trim() : '') || '变桨';
-    if (inpFault && !inpFault.value.includes('变桨')) {
-      inpFault.value = fault.includes('变桨') ? fault : ('变桨 ' + fault);
-    }
+    const fault = inpFault ? inpFault.value.trim() : '';
+    const excludeFault = inpExclude ? inpExclude.value.trim() : '';
+    const faultMode = selFaultMode && selFaultMode.value === 'and' ? 'and' : 'or';
     if (!startDate || !endDate) {
       setStatus('请选择开始与结束日期', 'err');
       return;
     }
+    hasQueried = true;
     if (btnQuery) btnQuery.disabled = true;
-    setStatus('正在向 D2X 查询「变桨」故障索引，请稍候…');
+    setStatus(`正在向 D2X 查询（${describeQueryFilters()}），请稍候…`);
     try {
       const resp = await apiWithTimeout('/api/online/query', {
         method: 'POST',
@@ -904,7 +932,9 @@ function onConfigSyncMsg(d) {
           startDate,
           endDate,
           platform,
-          fault: (inpFault && inpFault.value.trim()) || '变桨',
+          fault,
+          excludeFault,
+          faultMode,
           farm: '',
         }),
       }, 30000);
@@ -916,7 +946,7 @@ function onConfigSyncMsg(d) {
       if (resp.warning) {
         setStatus(resp.warning, 'err');
       } else if (!allItems.length) {
-        setStatus('该时间与机型范围内未查到带有“变桨”字样的 Buffer 记录', 'ok');
+        setStatus(`未查到符合条件（${describeQueryFilters()}）的 Buffer 记录`, 'ok');
       }
     } catch (err) {
       allItems = [];
@@ -929,6 +959,9 @@ function onConfigSyncMsg(d) {
   }
 
   form.addEventListener('submit', runQuery);
+  if (selFaultMode) {
+    selFaultMode.addEventListener('change', () => { if (hasQueried) runQuery(); });
+  }
   [colTime, colFaultTxt, colFarmTxt].forEach((el) => {
     if (el) el.addEventListener('input', renderOnlineTable);
   });
