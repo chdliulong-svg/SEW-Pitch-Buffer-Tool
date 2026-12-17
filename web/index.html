@@ -7,7 +7,7 @@
 <title>SPOT — SEW Pitch-buffer Observation Tool</title>
 <script>try{var _t=localStorage.getItem('pitch_theme_v1');var _v=(_t==='dark'||_t==='light')?_t:'light';document.documentElement.dataset.theme=_v;var _m=document.querySelector('meta[name="color-scheme"]');if(_m)_m.content=_v;}catch(e){}</script>
 <link rel="icon" href="/favicon.ico" type="image/x-icon">
-<link rel="stylesheet" href="/static/app.css?v=20261217c">
+<link rel="stylesheet" href="/static/app.css?v=20261217d">
 </head>
 <body>
 
@@ -435,14 +435,22 @@
     <div class="ol-status" id="olStatusBar">请设置条件后点击「查询」（正向默认「变桨」、反向排除「润滑」，均可用空格增加关键词）</div>
     <div class="ol-table-wrap">
       <table class="ev-table ol-table" id="olTable">
+        <colgroup id="olColGroup">
+          <col data-col="occurTime" style="width:132px">
+          <col data-col="platform" style="width:84px">
+          <col data-col="faultName" style="width:280px">
+          <col data-col="farm" style="width:410px">
+          <col data-col="filename" style="width:270px">
+          <col data-col="actions" style="width:86px">
+        </colgroup>
         <thead>
           <tr class="ol-hdr-titles">
-            <th class="ol-sort" data-sort="occurTime" style="width:136px">发生时间 <span class="ol-sort-ind">▼</span></th>
-            <th class="ol-sort" data-sort="platform" style="width:88px">机型 <span class="ol-sort-ind"></span></th>
-            <th class="ol-sort" data-sort="faultName" style="width:260px">故障名称 <span class="ol-sort-ind"></span></th>
-            <th class="ol-sort" data-sort="farm" style="width:240px">风场 <span class="ol-sort-ind"></span></th>
+            <th class="ol-sort" data-sort="occurTime">发生时间 <span class="ol-sort-ind">▼</span></th>
+            <th class="ol-sort" data-sort="platform">机型 <span class="ol-sort-ind"></span></th>
+            <th class="ol-sort" data-sort="faultName">故障名称 <span class="ol-sort-ind"></span></th>
+            <th class="ol-sort" data-sort="farm">风场 <span class="ol-sort-ind"></span></th>
             <th class="ol-sort" data-sort="filename">Buffer 名称 <span class="ol-sort-ind"></span></th>
-            <th style="width:86px; text-align:center;">操作</th>
+            <th style="text-align:center;">操作</th>
           </tr>
           <tr class="ol-hdr-filters">
             <th><input type="search" id="olColTime" class="ol-col-ctl" placeholder="如 12-13…" title="按日期或时间筛选"></th>
