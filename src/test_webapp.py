@@ -381,30 +381,34 @@ def run_tests(base):
             body = self.rfile.read(ln).decode('utf-8') if ln else ''
             _mock_req_bodies.append((self.path, body))
             if self.path.endswith('/getFarmPlatform'):
-                out = {'F337_云南罗平': 'X1', 'F374_示例风场': 'X3'}
+                out = {'code': 200, 'data': {'F337_云南罗平': 'X1', 'F374_示例风场': 'X3'}, 'msg': 'success'}
             elif self.path.endswith('/getBufferFault'):
                 out = {
-                    '202608': {
-                        'X1': {
-                            '次数_0043_偏航电机供电保护异常故障': {
-                                'F337_云南罗平西风电场二期': [
-                                    '偏航电机供电保护异常故障_F337b8_2026_11_16_11_15_60032_E.sec'
-                                ]
+                    'code': 200,
+                    'msg': 'success',
+                    'data': {
+                        '202608': {
+                            'X1': {
+                                '次数_0043_偏航电机供电保护异常故障': {
+                                    'F337_云南罗平西风电场二期': [
+                                        '偏航电机供电保护异常故障_F337b8_2026_11_16_11_15_60032_E.sec'
+                                    ]
+                                },
+                                '次数_0012_轴1变桨电机过载故障': {
+                                    'F337_云南罗平西风电场二期': [
+                                        '轴1变桨电机过载故障_F337b8_2026_11_18_09_20.csv'
+                                    ]
+                                },
                             },
-                            '次数_0012_轴1变桨电机过载故障': {
-                                'F337_云南罗平西风电场二期': [
-                                    '轴1变桨电机过载故障_F337b8_2026_11_18_09_20_10012_E.sec'
-                                ]
+                            'X3': {
+                                '次数_0005_变桨通讯超时': {
+                                    'F374_测试风场': [
+                                        '变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec'
+                                    ]
+                                }
                             },
-                        },
-                        'X3': {
-                            '次数_0005_变桨通讯超时': {
-                                'F374_测试风场': [
-                                    '变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec'
-                                ]
-                            }
-                        },
-                    }
+                        }
+                    },
                 }
             else:
                 self.send_response(404)
@@ -443,6 +447,17 @@ def run_tests(base):
         assert qres['items'][0]['occurTime'] == '2026-11-26 13:14'
         assert qres['items'][0]['ftpPath'] == '/D2X_temp/buffer/202608/X3/次数_0005_变桨通讯超时/F374_测试风场/变桨通讯超时_F374b16_2026_11_26_13_14_300312_E.sec'
         assert any(p.endswith('/getBufferFault') and '"变桨"' in b for p, b in _mock_req_bodies)
+
+        # 验证不限机型时可同时匹配 .sec 与 .csv（且 .csv 发生时间解析正确）
+        st, _, raw = req_auth('POST', '/api/online/query', {
+            'startDate': '2026-11-01', 'endDate': '2026-11-30',
+            'platform': '', 'fault': '变桨', 'farm': '',
+        })
+        assert st == 200
+        qall = json.loads(raw)
+        assert qall['total'] == 2, qall
+        csv_item = next(x for x in qall['items'] if x['ext'] == '.csv')
+        assert csv_item['occurTime'] == '2026-11-18 09:20', csv_item
 
         # 验证不限机型时仍严格过滤掉不含“变桨”字样的故障
         st, _, raw = req_auth('POST', '/api/online/query', {
