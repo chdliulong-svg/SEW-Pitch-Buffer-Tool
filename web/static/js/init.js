@@ -525,16 +525,26 @@ function onConfigSyncMsg(d) {
   const selPlat = $('olPlatform');
   const inpStart = $('olStartDate');
   const inpEnd = $('olEndDate');
+  const quickDates = $('olQuickDates');
   const inpFault = $('olFaultKw');
-  const inpFilter = $('olFarmFilter');
   const btnQuery = $('btnOlQuery');
   const statusEl = $('olStatusBar');
   const tableEl = $('olTable');
   const tbody = tableEl ? tableEl.querySelector('tbody') : null;
+  const colTime = $('olColTime');
+  const colPlat = $('olColPlat');
+  const colFault = $('olColFault');
+  const colFaultTxt = $('olColFaultTxt');
+  const colFarm = $('olColFarm');
+  const colFarmTxt = $('olColFarmTxt');
+  const colTurbine = $('olColTurbine');
+  const btnResetCols = $('btnOlResetFilters');
   if (!modal || !form || !tbody) return;
 
   let allItems = [];
   let platformsLoaded = false;
+  let sortKey = 'occurTime';
+  let sortAsc = false;
 
   const fmtDate = (d) => {
     const y = d.getFullYear();
@@ -543,11 +553,32 @@ function onConfigSyncMsg(d) {
     return `${y}-${m}-${day}`;
   };
 
-  if (inpStart && inpEnd && !inpStart.value && !inpEnd.value) {
+  function applyQuickRange(days) {
+    if (!inpStart || !inpEnd) return;
     const now = new Date();
-    const past = new Date(now.getTime() - 30 * 86400 * 1000);
+    const past = new Date(now.getTime() - days * 86400 * 1000);
     inpEnd.value = fmtDate(now);
     inpStart.value = fmtDate(past);
+    if (quickDates) {
+      quickDates.querySelectorAll('.pill').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.days) === days);
+      });
+    }
+  }
+
+  if (inpStart && inpEnd && !inpStart.value && !inpEnd.value) {
+    applyQuickRange(30);
+  }
+  if (quickDates) {
+    quickDates.addEventListener('click', (ev) => {
+      const btn = ev.target && ev.target.closest ? ev.target.closest('.pill[data-days]') : null;
+      if (!btn) return;
+      const days = parseInt(btn.dataset.days, 10);
+      if (days > 0) {
+        applyQuickRange(days);
+        runQuery();
+      }
+    });
   }
 
   function setStatus(msg, cls) {
@@ -609,6 +640,113 @@ function onConfigSyncMsg(d) {
     modal.addEventListener('pointerup', (e) => { if (pressedOutside && outside(e)) closeModal(); });
   }
 
+  function getColFilters() {
+    return {
+      time: (colTime && colTime.value ? colTime.value : '').trim().toLowerCase(),
+      plat: colPlat ? colPlat.value : '',
+      fault: colFault ? colFault.value : '',
+      faultTxt: (colFaultTxt && colFaultTxt.value ? colFaultTxt.value : '').trim().toLowerCase(),
+      farm: colFarm ? colFarm.value : '',
+      farmTxt: (colFarmTxt && colFarmTxt.value ? colFarmTxt.value : '').trim().toLowerCase(),
+      turbine: colTurbine ? colTurbine.value : '',
+    };
+  }
+
+  function itemTimeText(it) {
+    return it.occurTime || `批次 ${it.month}`;
+  }
+  function itemFaultText(it) {
+    return it.faultName || it.timesFault || '';
+  }
+
+  function matchFilters(it, flt, skipKey) {
+    if (skipKey !== 'time' && flt.time) {
+      if (!itemTimeText(it).toLowerCase().includes(flt.time)) return false;
+    }
+    if (skipKey !== 'plat' && flt.plat) {
+      if ((it.platform || '') !== flt.plat) return false;
+    }
+    if (skipKey !== 'fault' && flt.fault) {
+      if (itemFaultText(it) !== flt.fault) return false;
+    }
+    if (skipKey !== 'faultTxt' && flt.faultTxt) {
+      const tokens = flt.faultTxt.split(/\s+/).filter(Boolean);
+      const hay = itemFaultText(it).toLowerCase();
+      if (!tokens.every((t) => hay.includes(t))) return false;
+    }
+    if (skipKey !== 'farm' && flt.farm) {
+      if ((it.farm || '') !== flt.farm) return false;
+    }
+    if (skipKey !== 'farmTxt' && flt.farmTxt) {
+      const tokens = flt.farmTxt.split(/\s+/).filter(Boolean);
+      const hay = (it.farm || '').toLowerCase();
+      if (!tokens.every((t) => hay.includes(t))) return false;
+    }
+    if (skipKey !== 'turbine' && flt.turbine) {
+      if ((it.turbine || '') !== flt.turbine) return false;
+    }
+    return true;
+  }
+
+  function syncCascadeSelect(selEl, allLabel, itemsForAxis, getter, curVal) {
+    if (!selEl) return;
+    const counts = new Map();
+    itemsForAxis.forEach((it) => {
+      const v = getter(it);
+      if (!v) return;
+      counts.set(v, (counts.get(v) || 0) + 1);
+    });
+    if (curVal && !counts.has(curVal)) counts.set(curVal, 0);
+    const keys = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+    const opts = [new Option(`${allLabel} (${itemsForAxis.length})`, '')];
+    keys.forEach((k) => {
+      opts.push(new Option(`${k} (${counts.get(k)})`, k));
+    });
+    selEl.replaceChildren(...opts);
+    selEl.value = curVal || '';
+    selEl.classList.toggle('active-flt', !!curVal);
+  }
+
+  function syncAllColumnControls(flt) {
+    syncCascadeSelect(colPlat, '全部', allItems.filter((it) => matchFilters(it, flt, 'plat')), (it) => it.platform || '', flt.plat);
+    syncCascadeSelect(colFault, '全部故障', allItems.filter((it) => matchFilters(it, flt, 'fault')), itemFaultText, flt.fault);
+    syncCascadeSelect(colFarm, '全部风场', allItems.filter((it) => matchFilters(it, flt, 'farm')), (it) => it.farm || '', flt.farm);
+    syncCascadeSelect(colTurbine, '全部', allItems.filter((it) => matchFilters(it, flt, 'turbine')), (it) => it.turbine || '', flt.turbine);
+    if (colTime) colTime.classList.toggle('active-flt', !!flt.time);
+    if (colFaultTxt) colFaultTxt.classList.toggle('active-flt', !!flt.faultTxt);
+    if (colFarmTxt) colFarmTxt.classList.toggle('active-flt', !!flt.farmTxt);
+    const hasAny = !!(flt.time || flt.plat || flt.fault || flt.faultTxt || flt.farm || flt.farmTxt || flt.turbine);
+    if (btnResetCols) btnResetCols.disabled = !hasAny;
+    return hasAny;
+  }
+
+  function resetColumnFilters() {
+    if (colTime) colTime.value = '';
+    if (colPlat) colPlat.value = '';
+    if (colFault) colFault.value = '';
+    if (colFaultTxt) colFaultTxt.value = '';
+    if (colFarm) colFarm.value = '';
+    if (colFarmTxt) colFarmTxt.value = '';
+    if (colTurbine) colTurbine.value = '';
+    renderOnlineTable();
+  }
+  if (btnResetCols) btnResetCols.addEventListener('click', resetColumnFilters);
+
+  if (tableEl) {
+    tableEl.querySelectorAll('th.ol-sort[data-sort]').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        if (!key) return;
+        if (sortKey === key) sortAsc = !sortAsc;
+        else { sortKey = key; sortAsc = key !== 'occurTime'; }
+        tableEl.querySelectorAll('th.ol-sort .ol-sort-ind').forEach((sp) => { sp.textContent = ''; });
+        const ind = th.querySelector('.ol-sort-ind');
+        if (ind) ind.textContent = sortAsc ? '▲' : '▼';
+        renderOnlineTable();
+      });
+    });
+  }
+
   async function openOnlineItem(it, triggerBtn) {
     if (!it.supported) {
       toast(`暂不支持直接解析 ${it.ext || '该'} 格式，请下载 .sec 或 .csv`, true);
@@ -641,22 +779,33 @@ function onConfigSyncMsg(d) {
   }
 
   function renderOnlineTable() {
-    const kw = (inpFilter && inpFilter.value ? inpFilter.value : '').trim().toLowerCase();
-    const tokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
-    const list = tokens.length
-      ? allItems.filter((it) => {
-          const hay = [it.occurTime, it.platform, it.faultName, it.farm, it.turbine, it.ftpPath, it.filename]
-            .join(' ').toLowerCase();
-          return tokens.every((t) => hay.indexOf(t) >= 0);
-        })
-      : allItems;
+    const flt = getColFilters();
+    const hasAnyFilter = syncAllColumnControls(flt);
+    const list = allItems.filter((it) => matchFilters(it, flt, null));
+
+    const getSortVal = (it) => {
+      if (sortKey === 'occurTime') return it.occurTime || it.month || '';
+      if (sortKey === 'faultName') return itemFaultText(it);
+      return it[sortKey] || '';
+    };
+    list.sort((a, b) => {
+      const cmp = String(getSortVal(a)).localeCompare(String(getSortVal(b)), 'zh-Hans-CN');
+      return sortAsc ? cmp : -cmp;
+    });
+
+    if (allItems.length) {
+      const info = hasAnyFilter
+        ? `共查到 ${allItems.length} 条 · 列筛选命中 ${list.length} 条（点击“打开”或双击行自动下载解析）`
+        : `共查到 ${allItems.length} 条带有“变桨”字样的 Buffer 记录（点击“打开”或双击行自动下载解析）`;
+      setStatus(info, 'ok');
+    }
 
     if (!list.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
       td.colSpan = 6;
       td.className = 'ol-empty-cell';
-      td.textContent = allItems.length ? '当前过滤条件下无匹配记录' : '该时间与机型范围内未查到带有“变桨”字样的 Buffer 记录';
+      td.textContent = allItems.length ? '当前列筛选条件下无匹配记录' : '该时间与机型范围内未查到带有“变桨”字样的 Buffer 记录';
       tr.appendChild(td);
       tbody.replaceChildren(tr);
       return;
@@ -664,40 +813,46 @@ function onConfigSyncMsg(d) {
 
     const rows = list.map((it) => {
       const tr = document.createElement('tr');
+      tr.title = `${it.filename}\n双击或点击「打开」自动下载并解析`;
 
       const tdTime = document.createElement('td');
-      tdTime.style.fontFamily = 'var(--mono)';
-      tdTime.textContent = it.occurTime || `批次 ${it.month}`;
+      tdTime.className = 'ol-mono';
+      tdTime.textContent = itemTimeText(it);
       tr.appendChild(tdTime);
 
       const tdPlat = document.createElement('td');
-      tdPlat.style.fontFamily = 'var(--mono)';
+      tdPlat.className = 'ol-mono';
       tdPlat.textContent = it.platform || '—';
       tr.appendChild(tdPlat);
 
       const tdFault = document.createElement('td');
+      const fWrap = document.createElement('div');
+      fWrap.className = 'ol-fault-wrap';
       const fSpan = document.createElement('span');
       fSpan.className = 'ol-fault-name';
-      fSpan.textContent = it.faultName || it.timesFault || '—';
-      tdFault.appendChild(fSpan);
+      fSpan.textContent = itemFaultText(it) || '—';
+      fSpan.title = itemFaultText(it);
+      fWrap.appendChild(fSpan);
       if (typeof it.faultCount === 'number') {
         const cSpan = document.createElement('span');
         cSpan.className = 'ol-fault-cnt';
         cSpan.textContent = `${it.faultCount}次`;
-        tdFault.appendChild(cSpan);
+        fWrap.appendChild(cSpan);
       }
+      tdFault.appendChild(fWrap);
       tr.appendChild(tdFault);
 
       const tdFarm = document.createElement('td');
-      tdFarm.textContent = it.turbine ? `${it.farm} · ${it.turbine}` : (it.farm || '—');
-      tdFarm.title = tdFarm.textContent;
+      tdFarm.className = 'ol-ellipsis';
+      tdFarm.textContent = it.farm || '—';
+      tdFarm.title = it.farm || '';
       tr.appendChild(tdFarm);
 
-      const tdPath = document.createElement('td');
-      tdPath.className = 'ol-path-cell';
-      tdPath.textContent = it.ftpPath || it.filename;
-      tdPath.title = it.ftpPath || it.filename;
-      tr.appendChild(tdPath);
+      const tdTurb = document.createElement('td');
+      tdTurb.className = 'ol-mono ol-ellipsis';
+      tdTurb.textContent = it.turbine || '—';
+      tdTurb.title = it.turbine || '';
+      tr.appendChild(tdTurb);
 
       const tdAct = document.createElement('td');
       const acts = document.createElement('span');
@@ -709,27 +864,17 @@ function onConfigSyncMsg(d) {
       btnGo.textContent = it.supported ? '打开' : (it.ext || '不支持');
       btnGo.disabled = !it.supported;
       btnGo.title = it.supported ? '从 FTP 自动下载并打开此 Buffer 文件' : 'SPOT 仅支持直接解析 .sec / .csv';
-      btnGo.addEventListener('click', () => openOnlineItem(it, btnGo));
-      acts.appendChild(btnGo);
-
-      const btnCopy = document.createElement('button');
-      btnCopy.type = 'button';
-      btnCopy.className = 'btn tiny';
-      btnCopy.textContent = '复制路径';
-      btnCopy.title = '复制 FTP 完整路径';
-      btnCopy.addEventListener('click', async () => {
-        try {
-          if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(it.ftpPath || it.filename);
-            toast('已复制 Buffer 路径');
-          }
-        } catch (e) {
-          toast('复制失败，请悬停路径手动复制', true);
-        }
+      btnGo.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openOnlineItem(it, btnGo);
       });
-      acts.appendChild(btnCopy);
+      acts.appendChild(btnGo);
       tdAct.appendChild(acts);
       tr.appendChild(tdAct);
+
+      if (it.supported) {
+        tr.addEventListener('dblclick', () => openOnlineItem(it, btnGo));
+      }
 
       return tr;
     });
@@ -767,11 +912,11 @@ function onConfigSyncMsg(d) {
       if (Array.isArray(resp.platforms) && resp.platforms.length) {
         populatePlatforms(resp.platforms);
       }
-      renderOnlineTable();
+      resetColumnFilters();
       if (resp.warning) {
         setStatus(resp.warning, 'err');
-      } else {
-        setStatus(`共查到 ${allItems.length} 条带有“变桨”字样的 Buffer 记录（点击“打开”自动从 FTP 下载解析）`, 'ok');
+      } else if (!allItems.length) {
+        setStatus('该时间与机型范围内未查到带有“变桨”字样的 Buffer 记录', 'ok');
       }
     } catch (err) {
       allItems = [];
@@ -784,7 +929,10 @@ function onConfigSyncMsg(d) {
   }
 
   form.addEventListener('submit', runQuery);
-  if (inpFilter) {
-    inpFilter.addEventListener('input', renderOnlineTable);
-  }
+  [colTime, colFaultTxt, colFarmTxt].forEach((el) => {
+    if (el) el.addEventListener('input', renderOnlineTable);
+  });
+  [colPlat, colFault, colFarm, colTurbine].forEach((el) => {
+    if (el) el.addEventListener('change', renderOnlineTable);
+  });
 })();
