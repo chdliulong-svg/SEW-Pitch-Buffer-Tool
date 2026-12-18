@@ -28,6 +28,8 @@ import sys
 import json
 import math
 import hmac
+import hashlib
+import logging
 import secrets
 import time
 import uuid
@@ -92,6 +94,11 @@ except Exception:
     AUTH_TTL = 365 * 86400
 MAX_AUTH_TOKENS = 1024
 AUTH_LOCK = threading.Lock()
+_LOGIN_FAILS = {}  # ip -> [fail_count, lock_until]
+
+
+def _pwd_fingerprint():
+    return hashlib.sha256(('spot_pwd_v1:' + AUTH_PASSWORD).encode('utf-8')).hexdigest()[:16]
 
 
 def _auth_store_path():
@@ -116,14 +123,19 @@ def _load_auth_tokens():
         with open(p, 'r', encoding='utf-8') as f:
             data = json.load(f)
         now = time.time()
+        fp = _pwd_fingerprint()
         out = {}
         for k, v in (data or {}).items():
+            if not isinstance(v, dict):
+                continue
+            if v.get('pfp') != fp:
+                continue
             try:
-                ts = float(v)
+                ts = float(v.get('ts', 0))
             except Exception:
                 continue
             if now - ts <= AUTH_TTL:
-                out[str(k)] = ts
+                out[str(k)] = {'ts': ts, 'pfp': fp}
         return out
     except Exception:
         return {}
@@ -158,14 +170,21 @@ def _safe_next(next_url: str | None) -> str:
 
 def _cleanup_auth_tokens_locked(now=None):
     now = now if now is not None else time.time()
+    fp = _pwd_fingerprint()
     changed = False
-    dead = [k for k, ts in AUTH_TOKENS.items() if now - ts > AUTH_TTL]
+    dead = []
+    for k, entry in AUTH_TOKENS.items():
+        if not isinstance(entry, dict) or entry.get('pfp') != fp or (now - float(entry.get('ts', 0))) > AUTH_TTL:
+            dead.append(k)
     for k in dead:
         AUTH_TOKENS.pop(k, None)
         changed = True
     if len(AUTH_TOKENS) > MAX_AUTH_TOKENS:
         overflow = len(AUTH_TOKENS) - MAX_AUTH_TOKENS
-        oldest = sorted(AUTH_TOKENS.items(), key=lambda kv: kv[1])[:overflow]
+        oldest = sorted(
+            AUTH_TOKENS.items(),
+            key=lambda kv: float(kv[1].get('ts', 0)) if isinstance(kv[1], dict) else 0.0,
+        )[:overflow]
         for k, _ in oldest:
             AUTH_TOKENS.pop(k, None)
             changed = True
@@ -178,12 +197,13 @@ def _is_authenticated(request: Request) -> bool:
     if not tok:
         return False
     now = time.time()
+    fp = _pwd_fingerprint()
     with AUTH_LOCK:
         _cleanup_auth_tokens_locked(now)
-        ts = AUTH_TOKENS.get(tok)
-        if ts is None:
+        entry = AUTH_TOKENS.get(tok)
+        if not isinstance(entry, dict) or entry.get('pfp') != fp:
             return False
-        AUTH_TOKENS[tok] = now
+        entry['ts'] = now
         return True
 
 
@@ -202,8 +222,10 @@ async def _auth_and_cache_middleware(request: Request, call_next):
             target = '/login' if nxt == '/' else ('/login?next=' + urllib.parse.quote(nxt, safe='/?=&'))
             return RedirectResponse(url=target, status_code=302)
     resp = await call_next(request)
-    if p in ('/', '/config', '/login') or p.startswith(('/static/app.', '/static/config.', '/static/js/')):
+    if p in ('/', '/config', '/login'):
         resp.headers['Cache-Control'] = 'no-store, must-revalidate'
+    elif p.startswith('/static/') and 'v' in request.query_params:
+        resp.headers['Cache-Control'] = 'public, max-age=86400'
     return resp
 
 
@@ -417,15 +439,27 @@ class LoginReq(BaseModel):
 
 
 @app.post('/api/login')
-def login(req: LoginReq):
-    pwd = req.password or ''
-    if not hmac.compare_digest(pwd, AUTH_PASSWORD):
-        raise HTTPException(401, '密码错误，请重试')
-    token = secrets.token_urlsafe(32)
+def login(request: Request, req: LoginReq):
+    ip = (request.client.host if request.client else '') or 'local'
     now = time.time()
     with AUTH_LOCK:
+        rec = _LOGIN_FAILS.get(ip)
+        if rec and now < rec[1]:
+            wait_s = max(1, int(math.ceil(rec[1] - now)))
+            raise HTTPException(429, '登录尝试过于频繁，请 %d 秒后再试' % wait_s)
+    pwd = req.password or ''
+    if not hmac.compare_digest(pwd, AUTH_PASSWORD):
+        with AUTH_LOCK:
+            cnt = (_LOGIN_FAILS.get(ip, [0, 0.0])[0]) + 1
+            lock_until = (now + min(60.0, float(2 ** (cnt - 4)))) if cnt >= 5 else 0.0
+            _LOGIN_FAILS[ip] = [cnt, lock_until]
+        raise HTTPException(401, '密码错误，请重试')
+    token = secrets.token_urlsafe(32)
+    fp = _pwd_fingerprint()
+    with AUTH_LOCK:
+        _LOGIN_FAILS.pop(ip, None)
         _cleanup_auth_tokens_locked(now)
-        AUTH_TOKENS[token] = now
+        AUTH_TOKENS[token] = {'ts': now, 'pfp': fp}
         _save_auth_tokens_locked()
     resp = JSONResponse({'ok': True})
     resp.set_cookie(
@@ -468,8 +502,9 @@ def _decode_and_register(path, display_name, mapping_config=None, vendor=None):
     """解码并把结果登记为会话（先在锁外解码，再持锁注册并执行 LRU 清理）"""
     try:
         res = decode_sec(path, mapping_config=mapping_config, vendor=vendor)
-    except Exception:
-        raise HTTPException(500, '解码失败:\n' + traceback.format_exc())
+    except Exception as exc:
+        logging.exception('解码 Buffer 文件失败: %s', display_name)
+        raise HTTPException(500, '解码失败（%s）' % type(exc).__name__)
 
     sid = uuid.uuid4().hex[:16]
     with SESSIONS_LOCK:
@@ -1089,9 +1124,14 @@ def events(sid: str):
 # ============================================================
 # 时序数据
 # ============================================================
+class SeriesKeyReq(BaseModel):
+    axis: int = 0
+    key: str = ''
+
+
 class SeriesReq(BaseModel):
     sessionId: str
-    keys: list          # [{'axis':1,'key':'gPitPosEnc1[0]'}, ...]
+    keys: list[SeriesKeyReq]  # [{'axis':1,'key':'gPitPosEnc1[0]'}, ...]
     maxPoints: int = 20000
     start: float | None = None
     end: float | None = None
@@ -1165,12 +1205,16 @@ def _resolve_derived_signal(res, axis, key):
 
 @app.post('/api/series')
 def series(req: SeriesReq):
+    if len(req.keys) > 64:
+        raise HTTPException(400, '单次请求信号数不能超过 64 项')
     s = _get_session(req.sessionId)
     res = s['result']
     t_all = res.t
+    full_range = req.start is None and req.end is None
+    stats_cache = s.setdefault('stats_cache', {})
 
     # 时间范围
-    if req.start is not None or req.end is not None:
+    if not full_range:
         lo = req.start if req.start is not None else float(t_all[0])
         hi = req.end if req.end is not None else float(t_all[-1])
         sel = np.where((t_all >= lo) & (t_all <= hi))[0]
@@ -1179,8 +1223,8 @@ def series(req: SeriesReq):
 
     resolved = []
     for item in req.keys:
-        axis = int(item.get('axis', 0))
-        key = item.get('key', '')
+        axis = int(item.axis)
+        key = item.key
         sig = res.axes.get(axis, {}).get(key)
         if sig is None and key.startswith('__derived__:'):
             sig = _resolve_derived_signal(res, axis, key)
@@ -1210,8 +1254,15 @@ def series(req: SeriesReq):
             continue
         v = sig.v
         vals = v[idx_sel]
-        data = [None if (isinstance(x, float) and np.isnan(x)) else float(x)
-                for x in vals]
+        data = np.where(np.isnan(vals), None, vals).tolist() if vals.size else []
+        if full_range and len(sel) == len(v):
+            ck = (axis, key)
+            st_val = stats_cache.get(ck)
+            if st_val is None:
+                st_val = _stats(v)
+                stats_cache[ck] = st_val
+        else:
+            st_val = _stats(v[sel])
         out_series.append({
             'axis': axis,
             'key': key,
@@ -1222,7 +1273,7 @@ def series(req: SeriesReq):
             'code': (sig.meta or {}).get('code'),
             'values': data,
             'ok': True,
-            'stats': _stats(v[sel]),
+            'stats': st_val,
         })
 
     return JSONResponse({
@@ -1299,6 +1350,11 @@ def snapshot(sid: str, t: float | None = None):
         else:
             modes.append({'axis': a, 'mode': '—'})
 
+    valid_dt = None
+    if len(res.t) > 1:
+        dt_arr = np.diff(res.t)
+        valid_dt = np.where(np.isfinite(dt_arr) & (dt_arr > 0), dt_arr, 0.0)
+
     faults = []
     for a in (1, 2, 3):
         sigs = res.axes.get(a, {})
@@ -1352,9 +1408,7 @@ def snapshot(sid: str, t: float | None = None):
                 eb_last_t = float(res.t[int(eb_nz[-1])]) if np.isfinite(res.t[int(eb_nz[-1])]) else None
                 eb_int = ev.astype(np.int8)
                 eb_edges = int(np.sum(np.diff(np.concatenate(([0], eb_int))) == 1))
-                if len(res.t) == len(ev) and len(ev) > 1:
-                    dt_arr = np.diff(res.t)
-                    valid_dt = np.where(np.isfinite(dt_arr) & (dt_arr > 0), dt_arr, 0.0)
+                if valid_dt is not None and len(res.t) == len(ev):
                     eb_dur = float(np.sum(valid_dt[ev[:-1]]))
 
         faults.append({
@@ -1488,17 +1542,19 @@ def export_csv(sid: str):
 # 健康检查
 # ============================================================
 @app.get('/api/health')
-def health():
-    return {
+def health(request: Request):
+    info = {
         'ok': True,
         'name': paths.APP_NAME,
         'version': paths.APP_VERSION,
         'commit': paths.APP_COMMIT,
         'desktop': os.environ.get('PITCH_DESKTOP_MODE') == '1',
-        'decodeTxt': paths.find_decode_txt(),
-        'samples': paths.SAMPLES_DIR,
-        'sessions': len(SESSIONS),
     }
+    if _is_authenticated(request):
+        info['decodeTxt'] = paths.find_decode_txt()
+        info['samples'] = paths.SAMPLES_DIR
+        info['sessions'] = len(SESSIONS)
+    return info
 
 
 # ============================================================

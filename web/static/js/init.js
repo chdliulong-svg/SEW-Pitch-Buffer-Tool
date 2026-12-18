@@ -423,8 +423,7 @@ const CFG_SYNC_KEY = 'spot_cfg_saved_v1';
 function fileHitByChange(f, msg) {
   const mapping = msg.mapping || '';
   const vendor = msg.vendor || '';
-  const bit = msg.bit || '';
-  if (!mapping && !vendor && !bit) return true;
+  if (!mapping && !vendor) return true;
   if (mapping) {
     const own = f.mappingConfig || (f.overview && f.overview.mappingConfig) || '';
     if (own !== mapping) return false;
@@ -432,11 +431,6 @@ function fileHitByChange(f, msg) {
   if (vendor) {
     const vs = f.faultVendors || {};
     const used = [1, 2, 3].some((ax) => (vs[ax] || '') === vendor);
-    if (!used) return false;
-  }
-  if (bit) {
-    const bs = f.bitTables || {};
-    const used = Object.keys(bs).some((k) => (bs[k] || '') === bit);
     if (!used) return false;
   }
   return true;

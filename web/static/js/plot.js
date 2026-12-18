@@ -2518,19 +2518,8 @@ function moveCurveToSub(axis, key, fromSubIdx, toSubIdx) {
   redrawLocal(true);
 }
 
-(function setupStatsBar() {
-  const head = $('statsHead');
-  const wrap = $('statsWrap');
+(function setupStatsWindowToggle() {
   const chkWin = $('chkStatsWindow');
-  if (head && wrap) {
-    head.addEventListener('click', (e) => {
-      if (e.target && e.target.closest && e.target.closest('.stats-win-chk')) return;
-      const collapsed = wrap.classList.toggle('collapsed');
-      const caret = $('statsCaret');
-      if (caret) caret.textContent = collapsed ? '▸' : '▾';
-      schedulePlotResize();
-    });
-  }
   if (chkWin) {
     chkWin.addEventListener('change', () => {
       S.statsWindowOnly = !!chkWin.checked;

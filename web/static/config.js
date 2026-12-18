@@ -50,15 +50,27 @@ async function api(url, opts) {
 }
 
 /* ---------- 保存后通知已打开的分析页重解析 ----------
-   分析页与 /config 同源，优先用 BroadcastChannel；仅在它不可用时才退到
-   localStorage（storage 事件也是跨标签页触发，两条链路同时用会导致重复重解析）。 */
+   分析页与 /config 同源：复用 BroadcastChannel 单例，同时写入 localStorage
+   以防标签页未建立 BroadcastChannel 时丢失通知（分析页已按签名去重）。 */
 const CFG_SYNC_CHANNEL = 'spot-config';
 const CFG_SYNC_KEY = 'spot_cfg_saved_v1';
+let _cfgSyncCh = null;
+
+function _getCfgSyncChannel() {
+  if (_cfgSyncCh) return _cfgSyncCh;
+  if (typeof BroadcastChannel === 'undefined') return null;
+  try {
+    _cfgSyncCh = new BroadcastChannel(CFG_SYNC_CHANNEL);
+  } catch (e) {
+    _cfgSyncCh = null;
+  }
+  return _cfgSyncCh;
+}
 
 /* opts 可以是映射配置名字符串，也可以是 { mapping, vendor, bit }
    - mapping 有值：只重解析用该映射解码的文件
    - vendor  有值：只重解析用该供应商故障字解码的文件
-   - bit     有值：只重解析使用了该位表的文件
+   - bit     有值：触发全量重解析
    三者都为空表示全部重解析。 */
 function notifyReparse(opts) {
   const o = (typeof opts === 'string') ? { mapping: opts } : (opts || {});
@@ -69,18 +81,10 @@ function notifyReparse(opts) {
     bit: o.bit || '',
     at: Date.now(),
   };
-  let sent = false;
   try {
-    if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel(CFG_SYNC_CHANNEL);
-      ch.postMessage(payload);
-      ch.close();
-      sent = true;
-    }
-  } catch (e) {
-    sent = false;
-  }
-  if (sent) return;
+    const ch = _getCfgSyncChannel();
+    if (ch) ch.postMessage(payload);
+  } catch (e) {}
   try {
     localStorage.setItem(CFG_SYNC_KEY, JSON.stringify(payload));
   } catch (e) {}
@@ -2131,10 +2135,12 @@ $('btnCheckSample').addEventListener('click', async () => {
       body: JSON.stringify({ config: CS.cfg }),
     });
     $('checkTitle').textContent = `样本匹配检查：${res.sampleName}（共 ${res.totalChannels} 个通道）`;
-    const missHtml = res.missingKeys.length
-      ? `<div>缺失通道（${res.missingKeys.length}）：<span class="chk-miss">${res.missingKeys.join(', ')}</span></div>`
+    const missList = Array.isArray(res.missingKeys) ? res.missingKeys : [];
+    const missHtml = missList.length
+      ? `<div>缺失通道（${missList.length}）：<span class="chk-miss">${missList.map((k) => esc(k)).join(', ')}</span></div>`
       : '<div class="chk-ok">全部配置变量均在样本中存在！</div>';
-    $('checkBody').innerHTML = `<div class="chk-ok">已成功匹配生成 ${res.catalogCount} 项信号目录（涵盖 ${res.matchedKeys.length} 个通道）</div>${missHtml}`;
+    const matchedLen = Array.isArray(res.matchedKeys) ? res.matchedKeys.length : 0;
+    $('checkBody').innerHTML = `<div class="chk-ok">已成功匹配生成 ${Number(res.catalogCount) || 0} 项信号目录（涵盖 ${matchedLen} 个通道）</div>${missHtml}`;
     $('checkPanel').hidden = false;
   } catch (e) {
     toast('校验失败: ' + e.message, true);
