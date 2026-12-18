@@ -3,9 +3,19 @@
 // ============================================================
 // 绘图工具栏（Plotly：拖动/框选/多Y轴/子图/历史/准线/归一化/存图）
 // ============================================================
+const SNAP_POINTS_KEY = 'spot_snap_points_v1';
 S.showPoints = false;
 S.showLegend = true;
 S.showCrosshair = true;
+S.snapToPoint = (() => {
+  try {
+    const v = localStorage.getItem(SNAP_POINTS_KEY);
+    if (v === '0' || v === 'false') return false;
+    if (v === '1' || v === 'true') return true;
+  } catch (e) {}
+  return true;
+})();
+if ($('chkSnapPoints')) $('chkSnapPoints').checked = S.snapToPoint;
 S.showGrid = true;
 S.showTrigger = true;
 S.normalize = false;
@@ -335,6 +345,30 @@ function snapTimeToData(tVal, res, visibleRange) {
   return idx >= 0 ? xs[idx] : tVal;
 }
 
+function maybeSnapTimeToData(tVal, res, visibleRange) {
+  if (S.snapToPoint === false) return tVal;
+  return snapTimeToData(tVal, res, visibleRange);
+}
+
+function setSnapToPoint(on) {
+  const next = !!on;
+  S.snapToPoint = next;
+  if ($('chkSnapPoints')) $('chkSnapPoints').checked = next;
+  try { localStorage.setItem(SNAP_POINTS_KEY, next ? '1' : '0'); } catch (e) {}
+  if (next && S.lastSeries && Array.isArray(S.lastSeries.t) && S.lastSeries.t.length) {
+    const xr = currentXRange();
+    if (typeof S.cursorA === 'number' && isFinite(S.cursorA)) {
+      S.cursorA = snapTimeToData(S.cursorA, S.lastSeries, xr);
+      syncABPlotlyShapes('A', S.cursorA);
+    }
+    if (typeof S.cursorB === 'number' && isFinite(S.cursorB)) {
+      S.cursorB = snapTimeToData(S.cursorB, S.lastSeries, xr);
+      syncABPlotlyShapes('B', S.cursorB);
+    }
+  }
+  refreshABOverlays();
+}
+
 function syncABPlotlyShapes(which, tv) {
   if (!S.plotEl || !S._abMeta || !S._abMeta[which]) return;
   const meta = S._abMeta[which];
@@ -405,9 +439,9 @@ function toggleABMode(on) {
       const xr = currentXRange() || { min: t[0], max: t[t.length - 1] };
       const span = xr.max - xr.min;
       if (span > 0) {
-        S.cursorA = snapTimeToData(xr.min + span * 0.35, S.lastSeries, xr);
-        S.cursorB = snapTimeToData(xr.min + span * 0.65, S.lastSeries, xr);
-        if (S.cursorA === S.cursorB) {
+        S.cursorA = maybeSnapTimeToData(xr.min + span * 0.35, S.lastSeries, xr);
+        S.cursorB = maybeSnapTimeToData(xr.min + span * 0.65, S.lastSeries, xr);
+        if (S.snapToPoint !== false && S.cursorA === S.cursorB) {
           const idxA = nearestTimeIndex(t, S.cursorA);
           if (idxA + 1 < t.length && t[idxA + 1] <= xr.max + 1e-12) {
             S.cursorB = t[idxA + 1];
@@ -420,7 +454,9 @@ function toggleABMode(on) {
         refreshABOverlays();
       }
     }
-    toast('已开启双游标（自动吸附数据点）：可直接拖动 A / B 竖线，或点击画布重新定位');
+    toast(S.snapToPoint !== false
+      ? '已开启双游标（自动吸附数据点）：可直接拖动 A / B 竖线，或点击画布重新定位'
+      : '已开启双游标（自由定位）：可直接拖动 A / B 竖线，或点击画布重新定位');
   }
 }
 
@@ -476,7 +512,12 @@ function syncABOverlayPositions() {
     h.style.top = Math.round(baseT) + 'px';
     h.style.height = Math.round(sz.h) + 'px';
     h.hidden = false;
-    renderSnapDotsOnLine(h, tv, fl, sz, 'ab-snap-dot', which === 'A' ? '#f5a524' : '#38bdf8');
+    if (S.snapToPoint !== false) {
+      renderSnapDotsOnLine(h, tv, fl, sz, 'ab-snap-dot', which === 'A' ? '#f5a524' : '#38bdf8');
+    } else {
+      const layer = h.querySelector('.snap-dots-layer');
+      if (layer) layer.replaceChildren();
+    }
   });
 }
 
@@ -491,7 +532,7 @@ function syncABOverlayPositions() {
     }
     const px = e.clientX - d.rect.left;
     const rawT = pxToTimeInPlot(px, d.xOff, d.xLen, d.xMin, d.xMax);
-    const tVal = snapTimeToData(rawT, S.lastSeries, { min: d.xMin, max: d.xMax });
+    const tVal = maybeSnapTimeToData(rawT, S.lastSeries, { min: d.xMin, max: d.xMax });
     const prevT = d.which === 'A' ? S.cursorA : S.cursorB;
     if (tVal === prevT) return;
     if (d.which === 'A') S.cursorA = tVal;
@@ -516,7 +557,7 @@ function syncABOverlayPositions() {
     S._abDrag = null;
     if (S.plotEl) {
       const cur = d.which === 'A' ? S.cursorA : S.cursorB;
-      const tv = snapTimeToData(cur, S.lastSeries, { min: d.xMin, max: d.xMax });
+      const tv = maybeSnapTimeToData(cur, S.lastSeries, { min: d.xMin, max: d.xMax });
       if (d.which === 'A') S.cursorA = tv;
       else S.cursorB = tv;
       syncABPlotlyShapes(d.which, tv);
@@ -722,7 +763,7 @@ function computeABStats(res, page, tA, tB) {
 
 function setABCursor(which, tVal) {
   if (typeof tVal !== 'number' || !isFinite(tVal)) return;
-  const snapped = snapTimeToData(tVal, S.lastSeries, currentXRange());
+  const snapped = maybeSnapTimeToData(tVal, S.lastSeries, currentXRange());
   if (which === 'A') S.cursorA = snapped;
   else S.cursorB = snapped;
   syncABPlotlyShapes(which, snapped);
@@ -731,7 +772,7 @@ function setABCursor(which, tVal) {
 
 function placeNextABCursor(tVal) {
   if (typeof tVal !== 'number' || !isFinite(tVal)) return;
-  const snapped = snapTimeToData(tVal, S.lastSeries, currentXRange());
+  const snapped = maybeSnapTimeToData(tVal, S.lastSeries, currentXRange());
   if (S.cursorA === null || (S.cursorA !== null && S.cursorB !== null)) {
     S.cursorA = snapped;
     S.cursorB = null;
@@ -829,6 +870,10 @@ if (elZoomFwd) elZoomFwd.addEventListener('click', () => gotoHistory(S.histIdx +
 const elProbe2 = $('chkProbe');
 if (elProbe2) {
   elProbe2.addEventListener('change', () => redrawLocal(true));
+}
+const elSnapPts = $('chkSnapPoints');
+if (elSnapPts) {
+  elSnapPts.addEventListener('change', () => setSnapToPoint(elSnapPts.checked));
 }
 
 // 导出当前图为 PNG（走 Plotly 官方 toImage）
@@ -2109,7 +2154,7 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       return 0;
     };
 
-    const positionHoverGuide = (snappedT, fl) => {
+    const positionHoverGuide = (guideT, fl) => {
       if (!showVLine) { vGuide.hidden = true; return; }
       if (!fl || !fl._size || !fl.xaxis) { vGuide.hidden = true; return; }
       const sz = fl._size;
@@ -2117,10 +2162,10 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       const xLen = (typeof fl.xaxis._length === 'number' && fl.xaxis._length > 0) ? fl.xaxis._length : sz.w;
       let pxLocal = null;
       if (typeof fl.xaxis.l2p === 'function') {
-        pxLocal = xOff + fl.xaxis.l2p(snappedT);
+        pxLocal = xOff + fl.xaxis.l2p(guideT);
       } else {
         const xr = currentXRange();
-        if (xr && xr.max > xr.min) pxLocal = xOff + ((snappedT - xr.min) / (xr.max - xr.min)) * xLen;
+        if (xr && xr.max > xr.min) pxLocal = xOff + ((guideT - xr.min) / (xr.max - xr.min)) * xLen;
       }
       if (pxLocal === null || !isFinite(pxLocal) || pxLocal < xOff - 2 || pxLocal > xOff + xLen + 2) {
         vGuide.hidden = true;
@@ -2130,9 +2175,15 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       vGuide.style.top = (sz.t + (S.plotEl.offsetTop || 0)) + 'px';
       vGuide.style.height = sz.h + 'px';
       vGuide.hidden = false;
-      if (snappedT !== lastHoverSnappedT) {
-        lastHoverSnappedT = snappedT;
-        renderSnapDotsOnLine(vGuide, snappedT, fl, sz, 'vline-snap-dot', '#2f81f7');
+      if (S.snapToPoint !== false) {
+        if (guideT !== lastHoverSnappedT) {
+          lastHoverSnappedT = guideT;
+          renderSnapDotsOnLine(vGuide, guideT, fl, sz, 'vline-snap-dot', '#2f81f7');
+        }
+      } else {
+        lastHoverSnappedT = null;
+        const layer = vGuide.querySelector('.snap-dots-layer');
+        if (layer) layer.replaceChildren();
       }
     };
 
@@ -2140,17 +2191,21 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       if (S._abDrag) return;
       const pt = ev.points && ev.points[0];
       if (!pt) return;
-      let snappedT = pt.x;
+      if (S.snapToPoint === false && lastClientX !== null && S.plotEl._fullLayout) {
+        // 关闭吸附时以 mousemove 的自由光标坐标为准，避免被 pt.x 拉回数据点
+        return;
+      }
+      let targetT = pt.x;
       if (typeof pt.x === 'number' && isFinite(pt.x)) {
-        snappedT = snapTimeToData(pt.x, S.lastSeries, currentXRange());
-        S._lastHoverT = snappedT;
-        updateStatsLiveValues(snappedT);
+        targetT = maybeSnapTimeToData(pt.x, S.lastSeries, currentXRange());
+        S._lastHoverT = targetT;
+        updateStatsLiveValues(targetT);
       }
       if (S.plotEl._fullLayout) {
-        positionHoverGuide(snappedT, S.plotEl._fullLayout);
+        positionHoverGuide(targetT, S.plotEl._fullLayout);
       } else if (showVLine && pt.xaxis && typeof pt.xaxis.l2p === 'function'
           && typeof pt.xaxis._offset === 'number') {
-        const px = pt.xaxis._offset + pt.xaxis.l2p(snappedT) + (S.plotEl.offsetLeft || 0);
+        const px = pt.xaxis._offset + pt.xaxis.l2p(targetT) + (S.plotEl.offsetLeft || 0);
         vGuide.style.left = Math.round(px) + 'px';
         vGuide.hidden = false;
       }
@@ -2161,7 +2216,7 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       }
       const cx = (ev.event && typeof ev.event.clientX === 'number') ? ev.event.clientX : lastClientX;
       const cy = (ev.event && typeof ev.event.clientY === 'number') ? ev.event.clientY : lastClientY;
-      renderHoverProbe(snappedT, cx, cy, hSub);
+      renderHoverProbe(targetT, cx, cy, hSub);
     });
 
     if (typeof S.plotEl.addEventListener === 'function') {
@@ -2214,11 +2269,11 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
             if (xr) rawT = pxToTimeInPlot(xRel, xOff, xLen, xr.min, xr.max);
           }
           if (typeof rawT === 'number' && isFinite(rawT)) {
-            const snappedT = snapTimeToData(rawT, S.lastSeries, currentXRange());
-            S._lastHoverT = snappedT;
-            updateStatsLiveValues(snappedT);
-            renderHoverProbe(snappedT, ev.clientX, ev.clientY, pickSubIdxAtY(yRel));
-            positionHoverGuide(snappedT, fl);
+            const targetT = maybeSnapTimeToData(rawT, S.lastSeries, currentXRange());
+            S._lastHoverT = targetT;
+            updateStatsLiveValues(targetT);
+            renderHoverProbe(targetT, ev.clientX, ev.clientY, pickSubIdxAtY(yRel));
+            positionHoverGuide(targetT, fl);
           }
         } else {
           vGuide.hidden = true;
@@ -2264,7 +2319,19 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       if (!pt) return;
       if (S.abMode && typeof pt.x === 'number' && isFinite(pt.x)) {
         lastPlotlyClickTs = Date.now();
-        placeNextABCursor(pt.x);
+        let clickT = pt.x;
+        if (S.snapToPoint === false && ev.event && typeof ev.event.clientX === 'number'
+            && S.plotEl._fullLayout && S.plotEl._fullLayout.xaxis
+            && typeof S.plotEl.getBoundingClientRect === 'function') {
+          const fl = S.plotEl._fullLayout;
+          const xOff = (typeof fl.xaxis._offset === 'number') ? fl.xaxis._offset : (fl._size ? fl._size.l : 0);
+          const xRel = ev.event.clientX - S.plotEl.getBoundingClientRect().left;
+          if (typeof fl.xaxis.p2d === 'function') {
+            const freeT = fl.xaxis.p2d(xRel - xOff);
+            if (typeof freeT === 'number' && isFinite(freeT)) clickT = freeT;
+          }
+        }
+        placeNextABCursor(clickT);
         return;
       }
       if (nSub > 1 && pt.data) {

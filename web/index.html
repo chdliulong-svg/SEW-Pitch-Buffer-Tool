@@ -307,9 +307,10 @@
         <button class="pt-btn" id="btnMeasureAB" title="开启 A/B 双游标测差值：点击画布依次放置光标 A 与 B，查看 Δt / Δy (快捷键 M)">📏 双游标</button>
         <button class="btn tiny" id="btnClearAB" hidden title="清除 A/B 双游标">清游标</button>
         <div class="pop-anchor">
-          <button class="btn tiny" id="btnDisplayMenu" title="竖线读数、数据标签、网格、图例、显示点、归一化、线宽等显示设置">⚙ 显示设置 ▾</button>
+          <button class="btn tiny" id="btnDisplayMenu" title="竖线读数、捕捉数据点、数据标签、网格、图例、显示点、归一化、线宽等显示设置">⚙ 显示设置 ▾</button>
           <div class="pt-popover display-pop" id="displayMenu" hidden>
             <label class="chk" title="鼠标悬停时显示细竖线"><input type="checkbox" id="chkCrosshair" checked>竖线读数</label>
+            <label class="chk" title="悬停竖线与 A/B 双游标自动吸附到最近数据采样点并标注交点"><input type="checkbox" id="chkSnapPoints" checked>捕捉到最近数据点</label>
             <label class="chk" title="鼠标悬停时显示各曲线在该时刻的数值标签"><input type="checkbox" id="chkProbe" checked>数据标签</label>
             <label class="chk" title="显示/隐藏坐标网格线"><input type="checkbox" id="chkGrid" checked>坐标网格</label>
             <label class="chk" title="显示/隐藏图例"><input type="checkbox" id="chkLegend" checked>显示图例</label>
