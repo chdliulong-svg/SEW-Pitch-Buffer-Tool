@@ -126,7 +126,7 @@ src += '\n  normalizeAxisKey, getPlottedValues, addSubplotBelow, removeSubplotAt
 src += '\n  assignSubYAxes, computeMultiYGeometry, makePage, zoomRangeAround, panStep, zoomToTrigger,'
 src += '\n  computeRightDragYUpdates, computeABStats, computeSeriesStatsInWindow,'
 src += '\n  setABCursor, clearABCursors, runComparePreset, applyTemplate,'
-src += '\n  BUILTIN_TEMPLATES, jumpToFaultWaveform, pxToTimeInPlot, toggleABMode,'
+src += '\n  BUILTIN_TEMPLATES, jumpToFaultWaveform, pxToTimeInPlot, snapTimeToData, placeNextABCursor, toggleABMode,'
 src += '\n  filterEventList, applyTheme, getStoredTheme, getPlotTheme, createSigItem,';
 src += '\n  afterLoad, switchToFile, closeFile, renderFileTabs, getActiveFile,';
 src += '\n  clusterTimelineEvents, setEventViewMode, renderEventTimeline, syncEventTimelineWindow,';
@@ -569,9 +569,21 @@ A.S.cursorB = null;
 A.S.lastSeries = resAB;
 A.S.plotEl.layout = { xaxis: { range: [0, 4] } };
 A.toggleABMode(true);
-chk('开启双游标自动投放 A/B 竖线便于直接拖动',
+chk('开启双游标自动投放 A/B 竖线并吸附到最近数据点',
     typeof A.S.cursorA === 'number' && typeof A.S.cursorB === 'number'
-    && Math.abs(A.S.cursorA - 1.4) < 1e-6 && Math.abs(A.S.cursorB - 2.6) < 1e-6);
+    && A.S.cursorA === 1 && A.S.cursorB === 3);
+
+chk('snapTimeToData 将任意浮点时间吸附至最近样本点并在可见范围内收敛',
+    A.snapTimeToData(1.4, resAB) === 1
+    && A.snapTimeToData(2.6, resAB) === 3
+    && A.snapTimeToData(0.2, resAB, { min: 0.5, max: 3.5 }) === 1
+    && A.snapTimeToData(1.4, resAB, { min: 1.2, max: 1.8 }) === 1);
+
+A.setABCursor('A', 1.42);
+A.setABCursor('B', 2.71);
+chk('setABCursor 自动吸附光标 A/B 至最近数据点',
+    A.S.cursorA === 1 && A.S.cursorB === 3);
+
 A.S.cursorA = null;
 A.S.cursorB = null;
 A.S.abMode = false;
