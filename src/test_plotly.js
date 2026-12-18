@@ -126,7 +126,7 @@ src += '\n  normalizeAxisKey, getPlottedValues, addSubplotBelow, removeSubplotAt
 src += '\n  assignSubYAxes, computeMultiYGeometry, makePage, zoomRangeAround, panStep, zoomToTrigger,'
 src += '\n  computeRightDragYUpdates, computeABStats, computeSeriesStatsInWindow,'
 src += '\n  setABCursor, clearABCursors, runComparePreset, applyTemplate,'
-src += '\n  BUILTIN_TEMPLATES, jumpToFaultWaveform, pxToTimeInPlot, snapTimeToData, placeNextABCursor, toggleABMode,'
+src += '\n  BUILTIN_TEMPLATES, jumpToFaultWaveform, pxToTimeInPlot, snapTimeToData, nearestTimeIndex, sampleValueAtTime, placeNextABCursor, toggleABMode,'
 src += '\n  filterEventList, applyTheme, getStoredTheme, getPlotTheme, createSigItem,';
 src += '\n  afterLoad, switchToFile, closeFile, renderFileTabs, getActiveFile,';
 src += '\n  clusterTimelineEvents, setEventViewMode, renderEventTimeline, syncEventTimelineWindow,';
@@ -583,6 +583,12 @@ A.setABCursor('A', 1.42);
 A.setABCursor('B', 2.71);
 chk('setABCursor 自动吸附光标 A/B 至最近数据点',
     A.S.cursorA === 1 && A.S.cursorB === 3);
+
+const dupT = [0, 1.0, 1.0, 2.0];
+const dupY = [10, 25, null, 40];
+chk('nearestTimeIndex 与 sampleValueAtTime 跳过触发点重复时间戳的空占位行',
+    A.nearestTimeIndex(dupT, 1.05) === 1
+    && A.sampleValueAtTime(dupT, dupY, 1.05) === 25);
 
 A.S.cursorA = null;
 A.S.cursorB = null;

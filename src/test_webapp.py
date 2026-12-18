@@ -202,7 +202,28 @@ def run_tests(base):
     ).encode('utf-8') + sec_bytes + f'\r\n--{boundary}--\r\n'.encode('utf-8')
     st, _, raw = req_auth('POST', '/api/upload', mp_sec, {'Content-Type': f'multipart/form-data; boundary={boundary}'})
     assert st == 200
-    sid = json.loads(raw)['sessionId']
+    ov_sec = json.loads(raw)
+    sid = ov_sec['sessionId']
+    assert ov_sec['meta']['errorPoint'] == 1541
+    assert ov_sec['meta']['placeholderRows'] == [1541]
+    assert abs(ov_sec['meta']['triggerTime'] - 600.184) < 0.002, ov_sec['meta']['triggerTime']
+
+    # 验证 /api/snapshot 默认时刻与 triggerTime 对齐到占位行上一行（idx=1540, t=600.184s），且 proto 占位行为 None
+    st, _, raw = req_auth('GET', f'/api/snapshot/{sid}')
+    assert st == 200
+    snap_sec = json.loads(raw)
+    assert abs(snap_sec['t'] - ov_sec['meta']['triggerTime']) < 1e-6, (
+        f"snapshot t {snap_sec['t']} != triggerTime {ov_sec['meta']['triggerTime']}"
+    )
+
+    st, _, raw = req_auth(
+        'POST', '/api/series',
+        {'sessionId': sid, 'keys': [{'axis': 1, 'key': 'guPit_StatWord[0]_raw'}], 'maxPoints': 5000, 'start': 600.1, 'end': 600.3},
+    )
+    assert st == 200
+    sw_ser = json.loads(raw)
+    ph_vals = [v for t_i, v in zip(sw_ser['t'], sw_ser['series'][0]['values']) if t_i == ov_sec['meta']['triggerTime']]
+    assert len(ph_vals) == 2 and ph_vals[0] is not None and ph_vals[1] is None, f'placeholder proto row should be None: {ph_vals}'
 
     st, hdrs, raw = req_auth(
         'POST', '/api/series',

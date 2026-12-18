@@ -46,7 +46,7 @@ import buffer_map as BM
 import paths
 import vendor_faults as VF
 import bit_tables_io  # noqa: F401  导入即叠加 resources/bit_tables.json 的位表修改
-from buffer_decoder import BufferDecoder, read_raw_table, read_sec_raw
+from buffer_decoder import BufferDecoder, read_raw_table, read_sec_raw, resolve_trigger_index
 
 APP_TITLE = paths.APP_TITLE
 
@@ -1132,11 +1132,11 @@ class OverviewPanel(QWidget):
         if res is None:
             return
         n = len(res.t)
-        # 触发点行（ErrorPoint-1）
+        # 触发点有效行（若 ErrorPoint 指向全零占位行则回退到其上一行）
         if at_index is None:
-            ep = res.meta.get('error_point')
-            at_index = max(0, (ep - 2) if ep else n - 1)
-        at_index = min(at_index, n - 1)
+            ti = resolve_trigger_index(res.meta, n)
+            at_index = ti if ti is not None else max(0, n - 1)
+        at_index = min(max(at_index, 0), n - 1)
 
         for a in (1, 2, 3):
             for tmpl, name, unit, mode in self.rows:
@@ -1147,7 +1147,7 @@ class OverviewPanel(QWidget):
                     lbl.setText('-')
                     continue
                 v = s.v[at_index]
-                lbl.setText('%.3g' % float(v))
+                lbl.setText(('%.3g' % float(v)) if np.isfinite(v) else '-')
 
         # 运行模式（共享层不再生成 _mode 字符串信号，统一由原始字现场解码）
         parts = []
@@ -1929,11 +1929,11 @@ class InfoDialog(QDialog):
             self._kv(self.sec_basic, '通道 / 行宽',
                      '%d 通道 · %d bytes' % (m.get('n_channels', 0), m.get('row_bytes', 0)))
         self._kv(self.sec_basic, '触发信息', m.get('trigger') or '—', wrap=True)
+        _ti_info = resolve_trigger_index(m, len(res.t))
         self._kv(self.sec_basic, '触发点 / 时刻',
                  '第 %s 行 · %s' % (m.get('error_point') if m.get('error_point') is not None else '—',
-                                  ('%.3f s' % float(res.t[min(max(int(m['error_point']), 0),
-                                                              len(res.t) - 1)]))
-                                  if m.get('error_point') is not None and len(res.t) else '—'))
+                                  ('%.3f s' % float(res.t[_ti_info]))
+                                  if _ti_info is not None and len(res.t) and np.isfinite(res.t[_ti_info]) else '—'))
         if m.get('header'):
             self._kv(self.sec_basic, '文件头', m['header'], wrap=True)
 
@@ -3526,12 +3526,10 @@ class BufferWindow(QMainWindow):
         for p in self.plots.pages:
             p.clear()
 
-        ep = m.get('error_point')
+        ti = resolve_trigger_index(m, len(res.t))
         trig_t = None
-        if ep is not None and len(res.t):
-            ti = min(max(int(ep), 0), len(res.t) - 1)
-            if np.isfinite(res.t[ti]):
-                trig_t = float(res.t[ti])
+        if ti is not None and np.isfinite(res.t[ti]):
+            trig_t = float(res.t[ti])
         self.plots.set_trigger_time(trig_t)
 
         n_sig = sum(len(res.axes.get(a, {})) for a in (1, 2, 3))
