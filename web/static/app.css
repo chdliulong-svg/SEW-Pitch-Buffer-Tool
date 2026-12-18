@@ -784,6 +784,18 @@ dialog.info-dialog::backdrop{
   border-left:1px solid var(--crosshair-col);
   pointer-events:none; z-index:45;
 }
+.snap-dots-layer{
+  position:absolute; inset:0; pointer-events:none;
+}
+.ab-snap-dot,
+.vline-snap-dot{
+  position:absolute; transform:translate(-50%, -50%);
+  width:7px; height:7px; border-radius:50%;
+  border:1.5px solid var(--panel); box-sizing:border-box;
+  pointer-events:none;
+}
+.ab-snap-dot{left:7px;}
+.vline-snap-dot{left:0; width:6px; height:6px;}
 
 /* ---------- 数值探针（hover 浮层） ---------- */
 .plot-host.custom-probe .hoverlayer{display:none !important;}

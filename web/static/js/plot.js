@@ -288,6 +288,113 @@ function pxToTimeInPlot(px, xOff, xLen, xMin, xMax) {
   return xMin + (xMax - xMin) * ratio;
 }
 
+/**
+ * 将任意时间值吸附到 res.t 中最近的数据采样点。
+ * 若提供 visibleRange ({ min, max }) 且该范围内存在采样点，优先在可见点内吸附，
+ * 避免拖动或悬停在边界附近时游标跳出当前视口。
+ */
+function snapTimeToData(tVal, res, visibleRange) {
+  if (typeof tVal !== 'number' || !isFinite(tVal)) return tVal;
+  const r = res || S.lastSeries;
+  if (!r || !Array.isArray(r.t) || !r.t.length) return tVal;
+  const xs = r.t;
+  if (visibleRange && typeof visibleRange.min === 'number' && typeof visibleRange.max === 'number'
+      && isFinite(visibleRange.min) && isFinite(visibleRange.max) && visibleRange.max >= visibleRange.min) {
+    let lo = 0;
+    let hi = xs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (xs[mid] < visibleRange.min - 1e-12) lo = mid + 1;
+      else hi = mid;
+    }
+    const loBound = lo;
+    lo = 0;
+    hi = xs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (xs[mid] <= visibleRange.max + 1e-12) lo = mid + 1;
+      else hi = mid;
+    }
+    const hiBound = lo - 1;
+    if (loBound <= hiBound && loBound >= 0 && hiBound < xs.length) {
+      let a = loBound;
+      let b = hiBound;
+      while (a < b) {
+        const m = (a + b) >> 1;
+        if (xs[m] < tVal) a = m + 1;
+        else b = m;
+      }
+      let idx = a;
+      if (idx > loBound && Math.abs(xs[idx - 1] - tVal) <= Math.abs(xs[idx] - tVal)) {
+        idx = idx - 1;
+      }
+      return xs[idx];
+    }
+  }
+  const idx = nearestTimeIndex(xs, tVal);
+  return idx >= 0 ? xs[idx] : tVal;
+}
+
+function syncABPlotlyShapes(which, tv) {
+  if (!S.plotEl || !S._abMeta || !S._abMeta[which]) return;
+  const meta = S._abMeta[which];
+  const upd = {};
+  const visible = typeof tv === 'number' && isFinite(tv);
+  if (meta.shapeIdx >= 0) {
+    upd[`shapes[${meta.shapeIdx}].visible`] = visible;
+    if (visible) {
+      upd[`shapes[${meta.shapeIdx}].x0`] = tv;
+      upd[`shapes[${meta.shapeIdx}].x1`] = tv;
+    }
+  }
+  if (meta.annIdx >= 0) {
+    upd[`annotations[${meta.annIdx}].visible`] = visible;
+    if (visible) upd[`annotations[${meta.annIdx}].x`] = tv;
+  }
+  if (Object.keys(upd).length) {
+    S._histLock = true;
+    try { Plotly.relayout(S.plotEl, upd); } catch (err) {}
+    setTimeout(() => { S._histLock = false; }, 0);
+  }
+}
+
+function renderSnapDotsOnLine(lineEl, tv, fl, sz, dotClass, fallbackColor) {
+  if (!lineEl || typeof lineEl.querySelector !== 'function' || !fl || !sz) return;
+  let dotsWrap = lineEl.querySelector('.snap-dots-layer');
+  if (!dotsWrap) {
+    dotsWrap = document.createElement('div');
+    dotsWrap.className = 'snap-dots-layer';
+    lineEl.appendChild(dotsWrap);
+  }
+  const pData = S.plotEl && (S.plotEl.data || S.plotEl._fullData);
+  const idx = (S.lastSeries && Array.isArray(S.lastSeries.t))
+    ? nearestTimeIndex(S.lastSeries.t, tv) : -1;
+  const dotNodes = [];
+  if (Array.isArray(pData) && idx >= 0) {
+    pData.forEach((tr) => {
+      if (!tr || tr.hoverinfo === 'skip' || tr.visible === 'legendonly' || tr.visible === false) return;
+      if (!Array.isArray(tr.y) || idx >= tr.y.length) return;
+      const yVal = tr.y[idx];
+      if (typeof yVal !== 'number' || !isFinite(yVal)) return;
+      const yShort = tr.yaxis || 'y';
+      const yLayoutKey = yShort === 'y' ? 'yaxis' : ('yaxis' + yShort.slice(1));
+      const yAx = fl[yLayoutKey];
+      if (!yAx || typeof yAx.l2p !== 'function') return;
+      const yOff = (typeof yAx._offset === 'number') ? yAx._offset : sz.t;
+      const yLen = (typeof yAx._length === 'number' && yAx._length > 0) ? yAx._length : sz.h;
+      const pyInAx = yAx.l2p(yVal);
+      if (!isFinite(pyInAx) || pyInAx < -2 || pyInAx > yLen + 2) return;
+      const topPx = (yOff + pyInAx) - sz.t;
+      const dot = document.createElement('span');
+      dot.className = dotClass;
+      dot.style.top = Math.round(topPx) + 'px';
+      dot.style.background = (tr.line && tr.line.color) || fallbackColor;
+      dotNodes.push(dot);
+    });
+  }
+  dotsWrap.replaceChildren(...dotNodes);
+}
+
 function toggleABMode(on) {
   S.abMode = (on !== undefined) ? !!on : !S.abMode;
   const btn = $('btnMeasureAB');
@@ -298,12 +405,22 @@ function toggleABMode(on) {
       const xr = currentXRange() || { min: t[0], max: t[t.length - 1] };
       const span = xr.max - xr.min;
       if (span > 0) {
-        S.cursorA = xr.min + span * 0.35;
-        S.cursorB = xr.min + span * 0.65;
+        S.cursorA = snapTimeToData(xr.min + span * 0.35, S.lastSeries, xr);
+        S.cursorB = snapTimeToData(xr.min + span * 0.65, S.lastSeries, xr);
+        if (S.cursorA === S.cursorB) {
+          const idxA = nearestTimeIndex(t, S.cursorA);
+          if (idxA + 1 < t.length && t[idxA + 1] <= xr.max + 1e-12) {
+            S.cursorB = t[idxA + 1];
+          } else if (idxA - 1 >= 0 && t[idxA - 1] >= xr.min - 1e-12) {
+            S.cursorA = t[idxA - 1];
+          }
+        }
+        syncABPlotlyShapes('A', S.cursorA);
+        syncABPlotlyShapes('B', S.cursorB);
         refreshABOverlays();
       }
     }
-    toast('已开启双游标：可直接拖动图上的 A / B 竖线，或点击画布重新定位');
+    toast('已开启双游标（自动吸附数据点）：可直接拖动 A / B 竖线，或点击画布重新定位');
   }
 }
 
@@ -313,6 +430,8 @@ function clearABCursors() {
   S.abMode = false;
   S._abDrag = null;
   if ($('btnMeasureAB')) $('btnMeasureAB').classList.remove('active');
+  syncABPlotlyShapes('A', null);
+  syncABPlotlyShapes('B', null);
   refreshABOverlays();
 }
 
@@ -357,6 +476,7 @@ function syncABOverlayPositions() {
     h.style.top = Math.round(baseT) + 'px';
     h.style.height = Math.round(sz.h) + 'px';
     h.hidden = false;
+    renderSnapDotsOnLine(h, tv, fl, sz, 'ab-snap-dot', which === 'A' ? '#f5a524' : '#38bdf8');
   });
 }
 
@@ -370,7 +490,10 @@ function syncABOverlayPositions() {
       return;
     }
     const px = e.clientX - d.rect.left;
-    const tVal = pxToTimeInPlot(px, d.xOff, d.xLen, d.xMin, d.xMax);
+    const rawT = pxToTimeInPlot(px, d.xOff, d.xLen, d.xMin, d.xMax);
+    const tVal = snapTimeToData(rawT, S.lastSeries, { min: d.xMin, max: d.xMax });
+    const prevT = d.which === 'A' ? S.cursorA : S.cursorB;
+    if (tVal === prevT) return;
     if (d.which === 'A') S.cursorA = tVal;
     else S.cursorB = tVal;
     syncABOverlayPositions();
@@ -383,21 +506,7 @@ function syncABOverlayPositions() {
       if (!S._abDrag || !S.plotEl) return;
       const w = S._abDrag.which;
       const tv = w === 'A' ? S.cursorA : S.cursorB;
-      const meta = S._abMeta && S._abMeta[w];
-      if (!meta || typeof tv !== 'number') return;
-      const upd = {};
-      if (meta.shapeIdx >= 0) {
-        upd[`shapes[${meta.shapeIdx}].x0`] = tv;
-        upd[`shapes[${meta.shapeIdx}].x1`] = tv;
-      }
-      if (meta.annIdx >= 0) {
-        upd[`annotations[${meta.annIdx}].x`] = tv;
-      }
-      if (Object.keys(upd).length) {
-        S._histLock = true;
-        try { Plotly.relayout(S.plotEl, upd); } catch (err) {}
-        setTimeout(() => { S._histLock = false; }, 0);
-      }
+      syncABPlotlyShapes(w, tv);
     });
   });
 
@@ -405,24 +514,13 @@ function syncABOverlayPositions() {
     if (!S._abDrag) return;
     const d = S._abDrag;
     S._abDrag = null;
-    if (S.plotEl && S._abMeta && S._abMeta[d.which]) {
-      const meta = S._abMeta[d.which];
-      const tv = d.which === 'A' ? S.cursorA : S.cursorB;
-      if (typeof tv === 'number' && isFinite(tv)) {
-        const upd = {};
-        if (meta.shapeIdx >= 0) {
-          upd[`shapes[${meta.shapeIdx}].x0`] = tv;
-          upd[`shapes[${meta.shapeIdx}].x1`] = tv;
-        }
-        if (meta.annIdx >= 0) {
-          upd[`annotations[${meta.annIdx}].x`] = tv;
-        }
-        if (Object.keys(upd).length) {
-          S._histLock = true;
-          try { Plotly.relayout(S.plotEl, upd); } catch (err) {}
-          setTimeout(() => { S._histLock = false; }, 0);
-        }
-      }
+    if (S.plotEl) {
+      const cur = d.which === 'A' ? S.cursorA : S.cursorB;
+      const tv = snapTimeToData(cur, S.lastSeries, { min: d.xMin, max: d.xMax });
+      if (d.which === 'A') S.cursorA = tv;
+      else S.cursorB = tv;
+      syncABPlotlyShapes(d.which, tv);
+      refreshABOverlays();
     }
   }
   window.addEventListener('mouseup', finishABDrag);
@@ -620,8 +718,25 @@ function computeABStats(res, page, tA, tB) {
 
 function setABCursor(which, tVal) {
   if (typeof tVal !== 'number' || !isFinite(tVal)) return;
-  if (which === 'A') S.cursorA = tVal;
-  else S.cursorB = tVal;
+  const snapped = snapTimeToData(tVal, S.lastSeries, currentXRange());
+  if (which === 'A') S.cursorA = snapped;
+  else S.cursorB = snapped;
+  syncABPlotlyShapes(which, snapped);
+  refreshABOverlays();
+}
+
+function placeNextABCursor(tVal) {
+  if (typeof tVal !== 'number' || !isFinite(tVal)) return;
+  const snapped = snapTimeToData(tVal, S.lastSeries, currentXRange());
+  if (S.cursorA === null || (S.cursorA !== null && S.cursorB !== null)) {
+    S.cursorA = snapped;
+    S.cursorB = null;
+    syncABPlotlyShapes('A', snapped);
+    syncABPlotlyShapes('B', null);
+  } else {
+    S.cursorB = snapped;
+    syncABPlotlyShapes('B', snapped);
+  }
   refreshABOverlays();
 }
 
@@ -1974,6 +2089,9 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
   if (S.plotEl) {
     let lastClientX = null;
     let lastClientY = null;
+    let lastHoverSnappedT = null;
+    let lastPlotlyClickTs = 0;
+    let abClickOrigin = null;
     const pickSubIdxAtY = (yRel) => {
       if (nSub <= 1 || !S.plotEl || !S.plotEl._fullLayout || !S.plotEl._fullLayout._size) return 0;
       const fl = S.plotEl._fullLayout;
@@ -1987,18 +2105,48 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       return 0;
     };
 
+    const positionHoverGuide = (snappedT, fl) => {
+      if (!showVLine) { vGuide.hidden = true; return; }
+      if (!fl || !fl._size || !fl.xaxis) { vGuide.hidden = true; return; }
+      const sz = fl._size;
+      const xOff = (typeof fl.xaxis._offset === 'number') ? fl.xaxis._offset : sz.l;
+      const xLen = (typeof fl.xaxis._length === 'number' && fl.xaxis._length > 0) ? fl.xaxis._length : sz.w;
+      let pxLocal = null;
+      if (typeof fl.xaxis.l2p === 'function') {
+        pxLocal = xOff + fl.xaxis.l2p(snappedT);
+      } else {
+        const xr = currentXRange();
+        if (xr && xr.max > xr.min) pxLocal = xOff + ((snappedT - xr.min) / (xr.max - xr.min)) * xLen;
+      }
+      if (pxLocal === null || !isFinite(pxLocal) || pxLocal < xOff - 2 || pxLocal > xOff + xLen + 2) {
+        vGuide.hidden = true;
+        return;
+      }
+      vGuide.style.left = Math.round(pxLocal + (S.plotEl.offsetLeft || 0)) + 'px';
+      vGuide.style.top = (sz.t + (S.plotEl.offsetTop || 0)) + 'px';
+      vGuide.style.height = sz.h + 'px';
+      vGuide.hidden = false;
+      if (snappedT !== lastHoverSnappedT) {
+        lastHoverSnappedT = snappedT;
+        renderSnapDotsOnLine(vGuide, snappedT, fl, sz, 'vline-snap-dot', '#2f81f7');
+      }
+    };
+
     S.plotEl.on('plotly_hover', (ev) => {
+      if (S._abDrag) return;
       const pt = ev.points && ev.points[0];
       if (!pt) return;
-      const idx = pt.pointNumber !== undefined ? pt.pointNumber : pt.curveNumber;
-      const i = (pt.pointIndex !== undefined) ? pt.pointIndex : idx;
+      let snappedT = pt.x;
       if (typeof pt.x === 'number' && isFinite(pt.x)) {
-        S._lastHoverT = pt.x;
-        updateStatsLiveValues(pt.x);
+        snappedT = snapTimeToData(pt.x, S.lastSeries, currentXRange());
+        S._lastHoverT = snappedT;
+        updateStatsLiveValues(snappedT);
       }
-      if (showVLine && pt.xaxis && typeof pt.xaxis.l2p === 'function'
+      if (S.plotEl._fullLayout) {
+        positionHoverGuide(snappedT, S.plotEl._fullLayout);
+      } else if (showVLine && pt.xaxis && typeof pt.xaxis.l2p === 'function'
           && typeof pt.xaxis._offset === 'number') {
-        const px = pt.xaxis._offset + pt.xaxis.l2p(pt.x) + (S.plotEl.offsetLeft || 0);
+        const px = pt.xaxis._offset + pt.xaxis.l2p(snappedT) + (S.plotEl.offsetLeft || 0);
         vGuide.style.left = Math.round(px) + 'px';
         vGuide.hidden = false;
       }
@@ -2009,11 +2157,37 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       }
       const cx = (ev.event && typeof ev.event.clientX === 'number') ? ev.event.clientX : lastClientX;
       const cy = (ev.event && typeof ev.event.clientY === 'number') ? ev.event.clientY : lastClientY;
-      renderHoverProbe(pt.x, cx, cy, hSub);
+      renderHoverProbe(snappedT, cx, cy, hSub);
     });
 
     if (typeof S.plotEl.addEventListener === 'function') {
+      S.plotEl.addEventListener('mousedown', (ev) => {
+        if (ev.button === 0 && S.abMode) abClickOrigin = { x: ev.clientX, y: ev.clientY };
+        else abClickOrigin = null;
+      });
+      S.plotEl.addEventListener('click', (ev) => {
+        if (!S.abMode || !abClickOrigin) return;
+        const origin = abClickOrigin;
+        abClickOrigin = null;
+        if (Date.now() - lastPlotlyClickTs <= 60) return;
+        if (Math.hypot(ev.clientX - origin.x, ev.clientY - origin.y) > 4) return;
+        const fl = S.plotEl._fullLayout;
+        if (!fl || !fl._size || !fl.xaxis || typeof S.plotEl.getBoundingClientRect !== 'function') return;
+        const rect = S.plotEl.getBoundingClientRect();
+        const xOff = (typeof fl.xaxis._offset === 'number') ? fl.xaxis._offset : fl._size.l;
+        const xLen = (typeof fl.xaxis._length === 'number' && fl.xaxis._length > 0) ? fl.xaxis._length : fl._size.w;
+        const xRel = ev.clientX - rect.left;
+        if (xRel < xOff || xRel > xOff + xLen) return;
+        const xr = currentXRange() || { min: t[0], max: t[t.length - 1] };
+        const rawT = (typeof fl.xaxis.p2d === 'function')
+          ? fl.xaxis.p2d(xRel - xOff)
+          : pxToTimeInPlot(xRel, xOff, xLen, xr.min, xr.max);
+        if (typeof rawT === 'number' && isFinite(rawT)) {
+          placeNextABCursor(rawT);
+        }
+      });
       S.plotEl.addEventListener('mousemove', (ev) => {
+        if (S._abDrag) { vGuide.hidden = true; return; }
         lastClientX = ev.clientX;
         lastClientY = ev.clientY;
         const fl = S.plotEl._fullLayout;
@@ -2024,24 +2198,23 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
         const rect = S.plotEl.getBoundingClientRect();
         const xRel = ev.clientX - rect.left;
         const yRel = ev.clientY - rect.top;
-        const xMin = fl._size.l;
-        const xMax = fl._size.l + fl._size.w;
-        if (xRel >= xMin && xRel <= xMax) {
-          if (showVLine) {
-            vGuide.style.left = Math.round(xRel + (S.plotEl.offsetLeft || 0)) + 'px';
-            vGuide.style.top = (fl._size.t + (S.plotEl.offsetTop || 0)) + 'px';
-            vGuide.style.height = fl._size.h + 'px';
-            vGuide.hidden = false;
-          } else {
-            vGuide.hidden = true;
-          }
+        const xOff = (fl.xaxis && typeof fl.xaxis._offset === 'number') ? fl.xaxis._offset : fl._size.l;
+        const xLen = (fl.xaxis && typeof fl.xaxis._length === 'number' && fl.xaxis._length > 0)
+          ? fl.xaxis._length : fl._size.w;
+        if (xRel >= xOff && xRel <= xOff + xLen) {
+          let rawT = null;
           if (fl.xaxis && typeof fl.xaxis.p2d === 'function') {
-            const tv = fl.xaxis.p2d(xRel - fl._size.l);
-            if (typeof tv === 'number' && isFinite(tv)) {
-              S._lastHoverT = tv;
-              updateStatsLiveValues(tv);
-              renderHoverProbe(tv, ev.clientX, ev.clientY, pickSubIdxAtY(yRel));
-            }
+            rawT = fl.xaxis.p2d(xRel - xOff);
+          } else {
+            const xr = currentXRange();
+            if (xr) rawT = pxToTimeInPlot(xRel, xOff, xLen, xr.min, xr.max);
+          }
+          if (typeof rawT === 'number' && isFinite(rawT)) {
+            const snappedT = snapTimeToData(rawT, S.lastSeries, currentXRange());
+            S._lastHoverT = snappedT;
+            updateStatsLiveValues(snappedT);
+            renderHoverProbe(snappedT, ev.clientX, ev.clientY, pickSubIdxAtY(yRel));
+            positionHoverGuide(snappedT, fl);
           }
         } else {
           vGuide.hidden = true;
@@ -2051,6 +2224,7 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       S.plotEl.addEventListener('mouseleave', () => {
         lastClientX = null;
         lastClientY = null;
+        lastHoverSnappedT = null;
         vGuide.hidden = true;
         hideHoverProbe();
       });
@@ -2074,6 +2248,8 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       if (typeof syncEventTimelineWindow === 'function') syncEventTimelineWindow();
     });
     S.plotEl.on('plotly_restyle', () => {
+      lastHoverSnappedT = null;
+      syncABOverlayPositions();
       if (lastClientX !== null && typeof S._lastHoverT === 'number' && isFinite(S._lastHoverT)) {
         renderHoverProbe(S._lastHoverT, lastClientX, lastClientY, null);
       }
@@ -2083,13 +2259,8 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
       const pt = ev.points && ev.points[0];
       if (!pt) return;
       if (S.abMode && typeof pt.x === 'number' && isFinite(pt.x)) {
-        if (S.cursorA === null || (S.cursorA !== null && S.cursorB !== null)) {
-          S.cursorA = pt.x;
-          S.cursorB = null;
-        } else {
-          S.cursorB = pt.x;
-        }
-        refreshABOverlays();
+        lastPlotlyClickTs = Date.now();
+        placeNextABCursor(pt.x);
         return;
       }
       if (nSub > 1 && pt.data) {
