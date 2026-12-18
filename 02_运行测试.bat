@@ -18,8 +18,14 @@ if not exist "%VPY%" (
 )
 
 cd /d "%ROOT%src"
-"%VPY%" test_buffer.py %*
-set "RC=%ERRORLEVEL%"
+set "RC=0"
+"%VPY%" -c "import PySide6" >nul 2>nul
+if not errorlevel 1 (
+    "%VPY%" test_buffer.py %*
+    set "RC=%ERRORLEVEL%"
+) else (
+    echo [SKIP] 未安装 PySide6，跳过旧版 test_buffer.py（可按 requirements-legacy.txt 安装后运行）
+)
 
 if exist "%ROOT%src\test_webapp.py" (
     echo.

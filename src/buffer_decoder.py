@@ -66,7 +66,8 @@ def read_sec_raw(path, map_path=None):
         meta:    dict(文件头/触发信息/行数/行宽...)
     """
     table = load_substitution_map(map_path)
-    raw = open(path, 'rb').read()
+    with open(path, 'rb') as f:
+        raw = f.read()
 
     # ---- 解密前三行 ----
     lines, pos = [], 0
@@ -88,7 +89,7 @@ def read_sec_raw(path, map_path=None):
         off += nbytes
     row_bytes = off
 
-    body = raw[pos:]
+    body = memoryview(raw)[pos:]
     if len(body) % row_bytes:
         raise ValueError('数据区 %d 字节不能被行宽 %d 整除'
                          % (len(body), row_bytes))

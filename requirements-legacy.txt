@@ -1,0 +1,3 @@
+# Legacy PySide6 原生桌面版依赖（仅供 src/desktop_app.py 与 test_buffer.py 使用）
+PySide6>=6.5
+pyqtgraph>=0.13

@@ -24,11 +24,19 @@ def main():
     user_data.prepare_runtime(bundle_root, user_root)
     user_data.init_frozen_paths(bundle_root, user_root)
 
+    # 桌面版仅允许在本地回环地址上启用免认证，禁止绑定非回环地址时跳过鉴权
+    host_norm = str(args.host or '').strip().lower()
+    if host_norm not in ('127.0.0.1', 'localhost', '::1'):
+        raise SystemExit('安全限制：sidecar 仅允许监听本地回环地址，拒绝 --host %r' % args.host)
+
     os.environ['PITCH_DESKTOP_MODE'] = '1'
     import web_app
 
     # 桌面版只监听本地回环，打开即进入主界面，不需要密码，并隐藏退出登录按钮。
-    web_app._is_authenticated = lambda request: True
+    web_app._is_authenticated = lambda request: (
+        request.client is None
+        or str(getattr(request.client, 'host', '') or '').lower() in ('127.0.0.1', '::1', 'localhost', 'testclient')
+    )
 
     import uvicorn
 

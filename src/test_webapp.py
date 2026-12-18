@@ -136,9 +136,26 @@ def run_tests(base):
     assert 'paneVendorFault' in cfg_txt
     assert re.search(r'/static/config\.js\?v=\d+', cfg_txt)
 
-    # 2. 健康检查与安全边界（样本接口已移除 & 非宽表 CSV / 未知后缀上传拒绝）
+    # 2. 健康检查与安全边界（未认证不暴露路径；已带 ?v= 的静态 JS 可缓存；样本接口已移除 & 异常上传拒绝）
+    st, _, raw_pub_h = _req(base, 'GET', '/api/health')
+    pub_h = json.loads(raw_pub_h)
+    assert st == 200 and pub_h.get('ok') is True
+    assert 'decodeTxt' not in pub_h and 'samples' not in pub_h and 'sessions' not in pub_h, pub_h
+
     st, _, raw = req_auth('GET', '/api/health')
-    assert st == 200 and json.loads(raw).get('ok') is True
+    auth_h = json.loads(raw)
+    assert st == 200 and auth_h.get('ok') is True and 'decodeTxt' in auth_h, auth_h
+
+    m_js = re.search(r'(/static/js/core\.js\?v=\d+)', txt)
+    assert m_js
+    st, js_hdrs, _ = req_auth('GET', m_js.group(1))
+    assert st == 200 and 'no-store' not in js_hdrs.get('cache-control', '') and 'max-age=' in js_hdrs.get('cache-control', ''), js_hdrs
+
+    # 校验 /api/series 参数上限（>64 拒绝）与无效类型（422）
+    st, _, _ = req_auth('POST', '/api/series', {'sessionId': 'x', 'keys': [{'axis': 1, 'key': 'k'}] * 65})
+    assert st == 400, f'expected 400 for >64 series keys, got {st}'
+    st, _, _ = req_auth('POST', '/api/series', {'sessionId': 'x', 'keys': [{'axis': 'bad', 'key': 'k'}]})
+    assert st == 422, f'expected 422 for bad axis type, got {st}'
 
     st, _, _ = req_auth('GET', '/api/samples')
     assert st == 404, f'expected 404 for removed /api/samples, got {st}'
@@ -590,11 +607,35 @@ def run_tests(base):
         else:
             os.environ['D2X_BASE_URL'] = _old_d2x_env
 
-    # 8. 退出登录失效旧 Cookie
+    # 8. 退出登录失效旧 Cookie + 多次错误登录触发退避限流 + 改密失效旧 token
     st, _, _ = req_auth('POST', '/api/logout')
     assert st == 200
     st, _, _ = req_auth('GET', '/api/mappings')
     assert st == 401
+
+    st, hdrs2, _ = _req(base, 'POST', '/api/login', {'password': _W.AUTH_PASSWORD})
+    assert st == 200
+    m_ck2 = re.search(r'(pitch_auth=[^;]+)', hdrs2.get('set-cookie', ''))
+    assert m_ck2
+    old_pwd = _W.AUTH_PASSWORD
+    try:
+        _W.AUTH_PASSWORD = 'new_changed_pwd'
+        st, _, _ = _req(base, 'GET', '/api/mappings', headers={'Cookie': m_ck2.group(1)})
+        assert st == 401, f'expected old token invalidated after password change, got {st}'
+    finally:
+        _W.AUTH_PASSWORD = old_pwd
+        _W._LOGIN_FAILS.clear()
+
+    try:
+        got_429 = False
+        for _ in range(6):
+            st_f, _, _ = _req(base, 'POST', '/api/login', {'password': 'wrong_attempt'})
+            if st_f == 429:
+                got_429 = True
+                break
+        assert got_429, 'expected 429 rate-limit after consecutive failed logins'
+    finally:
+        _W._LOGIN_FAILS.clear()
     print(f'[PASS] All Web API regression tests passed! (raw CSV export: {len(lines)} rows in {dt:.2f}s)')
 
 

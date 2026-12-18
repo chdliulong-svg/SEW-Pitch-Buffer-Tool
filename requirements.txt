@@ -1,10 +1,9 @@
-# ---------- 桌面版（bufferwindow.py）----------
-PySide6>=6.5
-pyqtgraph>=0.13
+# ---------- 核心运行依赖（Web 服务 / 桌面封装 / 在线脚本）----------
 numpy>=1.24
-
-# ---------- Web 版（webapp.py）----------
-# 此前缺失这三项，导致按 setup.bat 全新安装后 web.bat 无法启动
 fastapi>=0.100
 uvicorn>=0.23
 python-multipart>=0.0.6
+requests>=2.31
+
+# ---------- pywebview 单文件桌面打包版可选依赖 ----------
+pywebview>=5.0

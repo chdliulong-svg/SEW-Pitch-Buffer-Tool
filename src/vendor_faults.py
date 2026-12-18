@@ -10,6 +10,7 @@ vendor_faults.py —— 各供应商驱动器 32 位故障字解析表与解码�
 """
 
 import json
+import logging
 import os
 import re
 import threading
@@ -208,7 +209,7 @@ def _fill_all_bits(bits):
 # ============================================================
 # 供应商注册表（支持内置默认 + resources/vendor_faults.json 持久化覆盖）
 # ============================================================
-_VENDOR_LOCK = threading.Lock()
+_VENDOR_LOCK = threading.RLock()
 _CUSTOM_OVERRIDES = {}
 
 
@@ -335,8 +336,8 @@ def _reload_vendor_specs():
                         if _frames.get('10'):
                             _hm = _frames['10']
                     VENDOR_FAULT_SPECS[k] = _build_spec(nm, fm, all_map, h_map=_hm, frames=_frames)
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.warning('加载供应商故障字配置失败 (%s): %s', p, exc)
 
 
 _reload_vendor_specs()
@@ -426,8 +427,8 @@ def _read_overrides_file():
                 raw = json.load(f)
             if isinstance(raw, dict):
                 return raw
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.warning('加载供应商故障字配置失败 (%s): %s', p, exc)
     return {}
 
 

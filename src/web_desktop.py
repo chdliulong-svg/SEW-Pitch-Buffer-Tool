@@ -83,7 +83,10 @@ def main():
     # 桌面版只监听 127.0.0.1，跳过登录页，打开即进入主界面，并隐藏退出登录按钮。
     os.environ['PITCH_DESKTOP_MODE'] = '1'
     import web_app
-    web_app._is_authenticated = lambda request: True
+    web_app._is_authenticated = lambda request: (
+        request.client is None
+        or str(getattr(request.client, 'host', '') or '').lower() in ('127.0.0.1', '::1', 'localhost', 'testclient')
+    )
 
     import uvicorn
     import webview

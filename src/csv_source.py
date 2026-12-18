@@ -76,6 +76,19 @@ def _parse_timestamp(text):
     s = (text or '').strip().strip('"')
     if not s:
         return None
+    # 快速通道：YYYY-MM-DD/HH:MM:SS(.mmm) 或空格分隔，避免大量 strptime 开销
+    if len(s) >= 19 and s[4] == '-' and s[7] == '-' and s[10] in ('/', ' ') and s[13] == ':' and s[16] == ':':
+        try:
+            us = 0
+            if len(s) > 20 and s[19] == '.':
+                frac = s[20:26]
+                us = int(frac.ljust(6, '0'))
+            return dt.datetime(
+                int(s[0:4]), int(s[5:7]), int(s[8:10]),
+                int(s[11:13]), int(s[14:16]), int(s[17:19]), us,
+            )
+        except ValueError:
+            pass
     for fmt in _TS_FORMATS:
         try:
             return dt.datetime.strptime(s, fmt)

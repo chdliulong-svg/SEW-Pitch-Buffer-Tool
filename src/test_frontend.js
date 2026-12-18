@@ -580,6 +580,10 @@ chk('分析页监听广播并按映射 / 供应商过滤重解析',
 chk('广播通道不可用时回退到 storage 事件',
     /addEventListener\('storage'/.test(initJsSrc)
     && /CFG_SYNC_KEY/.test(cfgJsSrc) && /CFG_SYNC_KEY/.test(initJsSrc));
+chk('安全与残留清理：config.js 对 missingKeys 转义、init.js 无无效 bitTables、plot.js 无废弃 setupStatsBar',
+    /missingKeys[\s\S]*?esc\(/.test(cfgJsSrc)
+    && initJsSrc.indexOf('f.bitTables') === -1
+    && src.indexOf('setupStatsBar') === -1);
 
 /* ---------- Electron 主进程窗口标题（版本号 + 提交号） ---------- */
 const elecSrc = fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8');
