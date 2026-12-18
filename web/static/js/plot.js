@@ -543,6 +543,10 @@ function nearestTimeIndex(xs, targetT) {
   if (idx > 0 && Math.abs(xs[idx - 1] - targetT) <= Math.abs(xs[idx] - targetT)) {
     idx = idx - 1;
   }
+  // 跳过触发点处时间前向填充产生的重复占位时间戳，始终定位到前置真实有效行
+  while (idx > 0 && xs[idx - 1] === xs[idx]) {
+    idx -= 1;
+  }
   return idx;
 }
 

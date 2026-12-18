@@ -172,6 +172,31 @@ def read_raw_table(path, map_path=None):
     return read_sec_raw(path, map_path)
 
 
+def resolve_trigger_index(meta, n_rows):
+    """
+    将 meta['error_point'] 解析为真实有效的触发行索引（0-based）。
+
+    .sec 文件会在 ErrorPoint 索引位置写入一行全零占位分隔行，
+    其上一行（ep - 1）才是触发前的最后一拍故障触发数据；若命中占位行则回退到前一行有效数据。
+    """
+    if not n_rows or not isinstance(meta, dict):
+        return None
+    ep = meta.get('error_point')
+    if ep is None:
+        return None
+    try:
+        ti = int(ep)
+    except (TypeError, ValueError):
+        return None
+    ti = min(max(ti, 0), n_rows - 1)
+    ph = set(meta.get('placeholder_rows') or ())
+    if ti in ph:
+        ti = max(0, ti - 1)
+        while ti > 0 and ti in ph:
+            ti -= 1
+    return ti
+
+
 # ============================================================
 # 信号容器
 # ============================================================
@@ -346,6 +371,14 @@ class BufferDecoder(object):
                 v[ph_mask] = np.nan
             return v
 
+        def _mask_ph(arr):
+            """将全零占位行索引处的派生/拆位信号同样置为 NaN，避免假 0 尖峰"""
+            if n_placeholder:
+                out = np.asarray(arr, dtype=np.float64).copy()
+                out[ph_mask] = np.nan
+                return out
+            return arr
+
         # ---- 第一类：主控已解析的模拟量 ----
         for item in catalog:
             if item['source'] != 'parsed':
@@ -389,7 +422,7 @@ class BufferDecoder(object):
             sig = Sig(key + '_raw', item['label'] + '(原始)',
                       '', item['group'], 'parsed')
             sig.t = t
-            sig.v = v.astype(np.float64)
+            sig.v = _mask_ph(v.astype(np.float64))
             res.add(item['axis'], sig)
 
             # 逐位
@@ -404,7 +437,7 @@ class BufferDecoder(object):
                            item['group'], 'proto',
                            {'bit': bit, 'parent': key})
                 bsig.t = t
-                bsig.v = bits.astype(np.float64)
+                bsig.v = _mask_ph(bits.astype(np.float64))
                 res.add(item['axis'], bsig)
 
             # Manufacture 编码
@@ -413,7 +446,7 @@ class BufferDecoder(object):
                 msig = Sig(key + '_manufacture', '供应商代号', '',
                            'device', 'derived')
                 msig.t = t
-                msig.v = manu.astype(np.float64)
+                msig.v = _mask_ph(manu.astype(np.float64))
                 msig.meta['enum_map'] = dict(BM.ENUM_TABLES.get('STATUS3_MANUFACTURE', BM.MANUFACTURE_ENUM))
                 res.add(item['axis'], msig)
 
@@ -484,7 +517,7 @@ class BufferDecoder(object):
             sig = Sig('%s_raw' % item['key'], '驱动器故障字(%s,32位原始)' % vspec['name'],
                       '', 'fault', 'derived')
             sig.t = t
-            sig.v = w32.astype(np.float64)
+            sig.v = _mask_ph(w32.astype(np.float64))
             res.add(axis, sig)
 
             # ---- (2) 故障字循环解码与段覆盖情况 ----
@@ -528,7 +561,7 @@ class BufferDecoder(object):
                             'segment': 'H' if (fm == 'ssb' and bit >= 30) or (fm == 'l16h14' and bit >= 16) else 'L',
                             'observed': observed})
                 bsig.t = t
-                bsig.v = arr
+                bsig.v = _mask_ph(arr)
                 res.add(axis, bsig)
 
             # ---- (4) 故障事件（按出现区间首帧记录）----
@@ -580,7 +613,7 @@ class BufferDecoder(object):
                        '生效停机级故障数', '个', 'fault', 'derived',
                        {'tripMax': max_trip})
             tsig.t = t
-            tsig.v = trip_cnt
+            tsig.v = _mask_ph(trip_cnt)
             res.add(axis, tsig)
 
         # ---- 事件：所有状态量与控制量跳变（跳过占位行，屏蔽心跳位） ----

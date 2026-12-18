@@ -56,7 +56,7 @@ import paths
 import buffer_map as BM
 import vendor_faults as VF
 import bit_tables_io as BTI
-from buffer_decoder import decode_sec, read_raw_table, read_sec_raw
+from buffer_decoder import decode_sec, read_raw_table, read_sec_raw, resolve_trigger_index
 
 
 # ============================================================
@@ -498,11 +498,10 @@ def _overview(res, sid, name):
                     d['triggered'] += 1
 
     ep = meta.get('error_point')
+    ti = resolve_trigger_index(meta, len(res.t))
     trig_t = None
-    if ep is not None and len(res.t):
-        ti = min(max(int(ep), 0), len(res.t) - 1)
-        if np.isfinite(res.t[ti]):
-            trig_t = float(res.t[ti])
+    if ti is not None and np.isfinite(res.t[ti]):
+        trig_t = float(res.t[ti])
 
     return {
         'sessionId': sid,
@@ -1262,8 +1261,8 @@ def snapshot(sid: str, t: float | None = None):
     t_all = res.t
 
     if t is None:
-        ep = res.meta.get('error_point')
-        idx = max(0, (ep - 2) if ep else len(t_all) - 1)
+        ti = resolve_trigger_index(res.meta, len(t_all))
+        idx = ti if ti is not None else max(0, len(t_all) - 1)
     else:
         idx = int(np.argmin(np.abs(t_all - t)))
     idx = min(max(idx, 0), len(t_all) - 1)
@@ -1284,7 +1283,7 @@ def snapshot(sid: str, t: float | None = None):
         for a in (1, 2, 3):
             key = tmpl.replace('{}', str(a if mode else a - 1))
             sig = res.axes.get(a, {}).get(key)
-            if sig is None or not _is_numeric(sig) or idx >= len(sig.v):
+            if sig is None or not _is_numeric(sig) or idx >= len(sig.v) or not np.isfinite(sig.v[idx]):
                 vals.append(None)
             else:
                 vals.append(float(sig.v[idx]))
@@ -1304,7 +1303,7 @@ def snapshot(sid: str, t: float | None = None):
     for a in (1, 2, 3):
         sigs = res.axes.get(a, {})
         raw = sigs.get('PFU32_%d_raw' % a)
-        raw_val = int(raw.v[idx]) if raw is not None and idx < len(raw.v) else 0
+        raw_val = int(raw.v[idx]) if raw is not None and idx < len(raw.v) and np.isfinite(raw.v[idx]) else 0
         b31 = (raw_val >> 31) & 1
         b30 = (raw_val >> 30) & 1
         ftype = BM.PFU_FRAME_TYPE.get((b31, b30), 'Rsv')
