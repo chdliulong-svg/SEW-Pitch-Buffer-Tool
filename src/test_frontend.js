@@ -284,7 +284,7 @@ console.log('');
 console.log('=== 绘图工具栏（Plotly 版） ===');
 ['plotTools', 'btnModeZoom', 'btnModePan', 'btnZoomIn', 'btnZoomOut',
  'btnZoomTrigger', 'trigSpan', 'winSpan',
- 'chkCrosshair', 'chkGrid', 'chkTrigger', 'chkNorm', 'chkMultiY',
+ 'chkCrosshair', 'chkSnapPoints', 'chkGrid', 'chkTrigger', 'chkNorm', 'chkMultiY',
  'btnAddSubplot', 'subTabs',
  'chkPoints', 'chkLegend', 'chkProbe', 'chkAutoY', 'selWidth',
  'btnFit', 'btnPng', 'curveCount', 'ctxMenu',

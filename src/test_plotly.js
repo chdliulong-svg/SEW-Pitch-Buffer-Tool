@@ -126,7 +126,7 @@ src += '\n  normalizeAxisKey, getPlottedValues, addSubplotBelow, removeSubplotAt
 src += '\n  assignSubYAxes, computeMultiYGeometry, makePage, zoomRangeAround, panStep, zoomToTrigger,'
 src += '\n  computeRightDragYUpdates, computeABStats, computeSeriesStatsInWindow,'
 src += '\n  setABCursor, clearABCursors, runComparePreset, applyTemplate,'
-src += '\n  BUILTIN_TEMPLATES, jumpToFaultWaveform, pxToTimeInPlot, snapTimeToData, nearestTimeIndex, sampleValueAtTime, placeNextABCursor, toggleABMode,'
+src += '\n  BUILTIN_TEMPLATES, jumpToFaultWaveform, pxToTimeInPlot, snapTimeToData, maybeSnapTimeToData, setSnapToPoint, nearestTimeIndex, sampleValueAtTime, placeNextABCursor, toggleABMode,'
 src += '\n  filterEventList, applyTheme, getStoredTheme, getPlotTheme, createSigItem,';
 src += '\n  afterLoad, switchToFile, closeFile, renderFileTabs, getActiveFile,';
 src += '\n  clusterTimelineEvents, setEventViewMode, renderEventTimeline, syncEventTimelineWindow,';
@@ -583,6 +583,18 @@ A.setABCursor('A', 1.42);
 A.setABCursor('B', 2.71);
 chk('setABCursor 自动吸附光标 A/B 至最近数据点',
     A.S.cursorA === 1 && A.S.cursorB === 3);
+
+A.setSnapToPoint(false);
+A.setABCursor('A', 1.42);
+A.setABCursor('B', 2.71);
+chk('关闭「捕捉到最近数据点」后游标可停留在任意浮点时刻，重新开启后自动吸附对齐',
+    (() => {
+      const freeOk = Math.abs(A.S.cursorA - 1.42) < 1e-9 && Math.abs(A.S.cursorB - 2.71) < 1e-9
+        && A.maybeSnapTimeToData(1.42, resAB) === 1.42;
+      A.setSnapToPoint(true);
+      return freeOk && A.S.cursorA === 1 && A.S.cursorB === 3
+        && A.maybeSnapTimeToData(1.42, resAB) === 1;
+    })());
 
 const dupT = [0, 1.0, 1.0, 2.0];
 const dupY = [10, 25, null, 40];
