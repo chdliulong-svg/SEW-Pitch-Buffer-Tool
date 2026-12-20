@@ -566,6 +566,18 @@ function onConfigSyncMsg(d) {
   const COL_WIDTH_STORAGE_KEY = 'spot_ol_col_widths_v1';
   const DEFAULT_COL_WIDTHS = [132, 84, 280, 410, 270, 86];
 
+  function applyColWidthRatios(widths) {
+    if (!colGroup || !tableEl || !Array.isArray(widths) || !widths.length) return;
+    const cols = Array.from(colGroup.children);
+    const total = widths.reduce((a, b) => a + Math.max(1, Number(b) || 0), 0) || 1;
+    cols.forEach((c, idx) => {
+      const pct = (Math.max(1, Number(widths[idx]) || DEFAULT_COL_WIDTHS[idx] || 100) / total) * 100;
+      c.style.width = `${pct.toFixed(4)}%`;
+    });
+    tableEl.style.minWidth = '0';
+    tableEl.style.width = '100%';
+  }
+
   function loadSavedColWidths() {
     if (!colGroup || !tableEl) return;
     try {
@@ -574,14 +586,8 @@ function onConfigSyncMsg(d) {
       const arr = JSON.parse(raw);
       const cols = Array.from(colGroup.children);
       if (!Array.isArray(arr) || arr.length !== cols.length) return;
-      let total = 0;
-      arr.forEach((w, idx) => {
-        const px = Math.max(56, Math.round(Number(w) || DEFAULT_COL_WIDTHS[idx]));
-        cols[idx].style.width = `${px}px`;
-        total += px;
-      });
-      tableEl.style.minWidth = '0';
-      tableEl.style.width = `${total}px`;
+      const cleaned = arr.map((w, idx) => Math.max(56, Number(w) || DEFAULT_COL_WIDTHS[idx] || 100));
+      applyColWidthRatios(cleaned);
     } catch (e) { /* 忽略无效持久化列宽 */ }
   }
 
@@ -598,7 +604,7 @@ function onConfigSyncMsg(d) {
       if (cols[idx]) cols[idx].style.width = `${w}px`;
     });
     tableEl.style.minWidth = '';
-    tableEl.style.width = '';
+    tableEl.style.width = '100%';
     try { localStorage.removeItem(COL_WIDTH_STORAGE_KEY); } catch (e) { /* noop */ }
   }
 
@@ -607,11 +613,13 @@ function onConfigSyncMsg(d) {
     loadSavedColWidths();
     const cols = Array.from(colGroup.children);
     const ths = Array.from(tableEl.querySelectorAll('thead tr.ol-hdr-titles th'));
+    const minWidthFor = (idx) => (idx === 1 ? 64 : (idx === ths.length - 1 ? 68 : 80));
+
     ths.forEach((th, colIdx) => {
       if (colIdx >= ths.length - 1 || !cols[colIdx]) return;
       const resizer = document.createElement('span');
       resizer.className = 'ol-col-resizer';
-      resizer.title = '左右拖动调整列宽，双击恢复默认列宽';
+      resizer.title = '左右拖动调整列宽（自动保持占满总宽），双击恢复默认列宽';
       resizer.addEventListener('click', (ev) => ev.stopPropagation());
       resizer.addEventListener('dblclick', (ev) => {
         ev.preventDefault();
@@ -622,16 +630,15 @@ function onConfigSyncMsg(d) {
         ev.preventDefault();
         ev.stopPropagation();
         const startX = ev.clientX;
-        const snapWidths = ths.map((h, j) => Math.max(56, Math.round(h.getBoundingClientRect().width) || DEFAULT_COL_WIDTHS[j] || 100));
-        const applyWidths = () => {
-          cols.forEach((c, j) => { c.style.width = `${snapWidths[j]}px`; });
-          const total = snapWidths.reduce((a, b) => a + b, 0);
-          tableEl.style.minWidth = '0';
-          tableEl.style.width = `${total}px`;
-        };
-        applyWidths();
-        const startW = snapWidths[colIdx];
-        const minW = colIdx === 1 ? 64 : 80;
+        const snapWidths = ths.map((h, j) => Math.max(minWidthFor(j), h.getBoundingClientRect().width || DEFAULT_COL_WIDTHS[j] || 100));
+        const rightIdx = colIdx + 1;
+        const startLeft = snapWidths[colIdx];
+        const startRight = snapWidths[rightIdx];
+        const pairTotal = startLeft + startRight;
+        const minLeft = minWidthFor(colIdx);
+        const minRight = minWidthFor(rightIdx);
+
+        applyColWidthRatios(snapWidths);
         let moved = false;
         resizer.classList.add('dragging');
         document.body.style.cursor = 'col-resize';
@@ -639,8 +646,10 @@ function onConfigSyncMsg(d) {
         const onMove = (me) => {
           const dx = me.clientX - startX;
           if (Math.abs(dx) > 2) moved = true;
-          snapWidths[colIdx] = Math.max(minW, Math.round(startW + dx));
-          applyWidths();
+          const clampedLeft = Math.max(minLeft, Math.min(pairTotal - minRight, startLeft + dx));
+          snapWidths[colIdx] = clampedLeft;
+          snapWidths[rightIdx] = pairTotal - clampedLeft;
+          applyColWidthRatios(snapWidths);
         };
         const onUp = () => {
           window.removeEventListener('pointermove', onMove);
@@ -650,7 +659,7 @@ function onConfigSyncMsg(d) {
           document.body.style.cursor = '';
           if (moved) {
             suppressSortUntil = Date.now() + 200;
-            saveColWidths(snapWidths);
+            saveColWidths(snapWidths.map((w) => Math.round(w)));
           }
         };
         window.addEventListener('pointermove', onMove);
@@ -695,13 +704,44 @@ function onConfigSyncMsg(d) {
     }
   }
 
+  function applyNamedRange(kind) {
+    if (!inpStart || !inpEnd) return;
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    let start;
+    let end;
+    if (kind === 'last_week') {
+      // 周一为每周第一天：上周一 ~ 上周日
+      const offsetToMon = (today.getDay() + 6) % 7;
+      start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offsetToMon - 7);
+      end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    } else if (kind === 'last_month') {
+      start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      end = new Date(today.getFullYear(), today.getMonth(), 0);
+    } else {
+      return;
+    }
+    inpStart.value = fmtDate(start);
+    inpEnd.value = fmtDate(end);
+    if (quickDates) {
+      quickDates.querySelectorAll('.pill').forEach((b) => {
+        b.classList.toggle('active', b.dataset.range === kind);
+      });
+    }
+  }
+
   if (inpStart && inpEnd && !inpStart.value && !inpEnd.value) {
     applyQuickRange(30);
   }
   if (quickDates) {
     quickDates.addEventListener('click', (ev) => {
-      const btn = ev.target && ev.target.closest ? ev.target.closest('.pill[data-days]') : null;
+      const btn = ev.target && ev.target.closest ? ev.target.closest('.pill[data-days], .pill[data-range]') : null;
       if (!btn) return;
+      if (btn.dataset.range) {
+        applyNamedRange(btn.dataset.range);
+        runQuery();
+        return;
+      }
       const days = parseInt(btn.dataset.days, 10);
       if (days > 0) {
         applyQuickRange(days);
