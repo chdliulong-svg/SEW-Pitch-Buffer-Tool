@@ -1315,9 +1315,13 @@ def _get_raw_channel_sig(res, s_dict, key):
     if arr is None:
         return None
     from buffer_decoder import Sig
-    arr_f = np.asarray(arr, dtype=np.float64) if getattr(arr, 'dtype', None) is not None and arr.dtype.kind in 'fiu' else None
+    arr_f = np.asarray(arr, dtype=np.float64).copy() if getattr(arr, 'dtype', None) is not None and arr.dtype.kind in 'fiu' else None
     if arr_f is None or arr_f.size == 0:
         return None
+    ph_rows = (res.meta or {}).get('placeholder_rows') or ()
+    for r_idx in ph_rows:
+        if 0 <= int(r_idx) < arr_f.size:
+            arr_f[int(r_idx)] = np.nan
     sig = Sig(key, ch_name + ' (原始)', '', 'analog', 'raw')
     sig.t = res.t[:min(len(res.t), len(arr_f))] if res.t is not None else None
     sig.v = arr_f
@@ -2012,6 +2016,7 @@ def list_unmapped_channels(sid: str):
             if '.' in k:
                 mapped.add(k.split('.', 1)[0])
 
+    ph_rows = [int(i) for i in ((res.meta or {}).get('placeholder_rows') or ())]
     skip_time = {'Year', 'Month', 'Day', 'Hour', 'Minute', 'Second', 'Millisecond', 'Timestamp'}
     unmapped = []
     for name, arr in raw_cache.items():
@@ -2020,7 +2025,15 @@ def list_unmapped_channels(sid: str):
         if getattr(arr, 'dtype', None) is None or arr.dtype.kind not in 'fiu':
             continue
         try:
-            fin = arr[np.isfinite(arr)]
+            if ph_rows:
+                valid_mask = np.ones(len(arr), dtype=bool)
+                for r_idx in ph_rows:
+                    if 0 <= r_idx < len(valid_mask):
+                        valid_mask[r_idx] = False
+                fin = arr[valid_mask]
+                fin = fin[np.isfinite(fin)]
+            else:
+                fin = arr[np.isfinite(arr)]
             changed = bool(fin.size > 0 and float(fin.max() - fin.min()) > 1e-12)
             v_min = float(fin.min()) if fin.size else None
             v_max = float(fin.max()) if fin.size else None
