@@ -792,9 +792,17 @@ elFile.addEventListener('change', async (e) => {
   });
 })();
 
-$('btnExport').addEventListener('click', () => {
+$('btnExport').addEventListener('click', (e) => {
   if (!S.sessionId) return;
-  window.location.href = '/api/export/' + S.sessionId;
+  const menu = $('exportMenu');
+  if (!menu) {
+    window.location.href = '/api/export/' + S.sessionId;
+    return;
+  }
+  e.stopPropagation();
+  const show = !!menu.hidden;
+  if (typeof closeAllPopovers === 'function') closeAllPopovers(show ? 'exportMenu' : null);
+  menu.hidden = !show;
 });
 
 // ============================================================

@@ -278,12 +278,14 @@ document.addEventListener('keydown', (e) => {
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.ctrlKey || e.metaKey) return;
+  const k = e.key ? e.key.toLowerCase() : '';
   if (e.altKey) {
     if (e.key === 'ArrowLeft') { e.preventDefault(); gotoHistory(S.histIdx - 1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); gotoHistory(S.histIdx + 1); }
+    else if (k === 'p' && typeof jumpRelativeEvent === 'function') { e.preventDefault(); jumpRelativeEvent(-1); }
+    else if (k === 'n' && typeof jumpRelativeEvent === 'function') { e.preventDefault(); jumpRelativeEvent(1); }
     return;
   }
-  const k = e.key ? e.key.toLowerCase() : '';
   if (e.key === 'Escape') {
     const pg = S.pages[S.curPage];
     if (pg && pg.focusSub !== null && pg.focusSub !== undefined) {
@@ -298,6 +300,20 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'ArrowLeft') { e.preventDefault(); panStep(-0.25); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); panStep(0.25); }
+  else if (e.key === '/') {
+    e.preventDefault();
+    const flt = $('filter');
+    if (flt) { flt.focus(); if (typeof flt.select === 'function') flt.select(); }
+  }
+  else if (e.key === '?' && typeof toggleShortcutModal === 'function') { e.preventDefault(); toggleShortcutModal(); }
+  else if (e.key === '[' && typeof cycleOpenFile === 'function') { e.preventDefault(); cycleOpenFile(-1); }
+  else if (e.key === ']' && typeof cycleOpenFile === 'function') { e.preventDefault(); cycleOpenFile(1); }
+  else if (k === 'a' && typeof setABCursor === 'function' && typeof S._lastHoverT === 'number') { setABCursor('A', S._lastHoverT); }
+  else if (k === 'b' && typeof setABCursor === 'function' && typeof S._lastHoverT === 'number') { setABCursor('B', S._lastHoverT); }
+  else if (['1', '2', '3', '4', '5'].includes(e.key) && typeof activateInfoTab === 'function') {
+    const tabs = ['events', 'compare', 'comm', 'faults', 'stats'];
+    activateInfoTab(tabs[parseInt(e.key, 10) - 1], true);
+  }
   else if (k === 'z') setDragMode('zoom');
   else if (k === 'p') setDragMode('pan');
   else if (k === 'm') toggleABMode();

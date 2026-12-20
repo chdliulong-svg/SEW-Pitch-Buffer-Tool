@@ -1164,12 +1164,15 @@ function computeRightDragYUpdates(axes, dy) {
   document.addEventListener('visibilitychange', cancelRightDrag);
 })();
 
-/** 计算某条曲线用于绘图的 Y 值（归一化模式下映射到 0~100） */
+/** 计算某条曲线用于绘图的 Y 值（归一化模式下映射到 0~100，支持仅按当前窗口归一化） */
 function getPlottedValues(s) {
   const vals = s.values || [];
   if (!S.normalize) return vals;
+  const ts = S.lastSeries && Array.isArray(S.lastSeries.t) ? S.lastSeries.t : null;
+  const xr = (S.normalizeWindow && ts && typeof currentXRange === 'function') ? currentXRange() : null;
   let mn = Infinity, mx = -Infinity;
   for (let i = 0; i < vals.length; i++) {
+    if (xr && ts && (ts[i] < xr.min || ts[i] > xr.max)) continue;
     const v = vals[i];
     if (v === null || v === undefined || !isFinite(v)) continue;
     if (v < mn) mn = v;
@@ -2080,6 +2083,10 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
   }
   if (probe) probe.hidden = true;
 
+  if (typeof applyPlotExtras === 'function') {
+    applyPlotExtras(traces, shapes, annotations, layout, pt, nSub);
+  }
+
   const plotCfg = allSubs.length > 1
     ? Object.assign({}, PLOTLY_CONFIG, { doubleClick: false })
     : PLOTLY_CONFIG;
@@ -2635,7 +2642,20 @@ function renderStats(res, explicitRange) {
       <td>${fmt(st.std, 4)}</td>
       <td>${fmt(st.rms, 4)}</td>
       <td>${st.n}</td>
-      <td><button type="button" class="stat-eye${isHid ? ' off' : ''}" title="${isHid ? '显示该曲线' : '临时隐藏该曲线'}">${isHid ? '🙈' : '👁'}</button><button type="button" class="stat-del" title="从当前子图移除该曲线">✕</button></td>`;
+      <td><button type="button" class="stat-solo" title="独显此曲线（点击再次恢复全部显示）">◎</button><button type="button" class="stat-eye${isHid ? ' off' : ''}" title="${isHid ? '显示该曲线' : '临时隐藏该曲线'}">${isHid ? '🙈' : '👁'}</button><button type="button" class="stat-del" title="从当前子图移除该曲线">✕</button></td>`;
+    const soloBtn = tr.querySelector('.stat-solo');
+    if (soloBtn && c) {
+      soloBtn.addEventListener('click', () => {
+        const allCs = getPageAllCurves(page);
+        const othersHidden = allCs.every((x) => (x.axis === c.axis && x.key === c.key) || !!x.hidden);
+        if (othersHidden && !c.hidden) {
+          allCs.forEach((x) => { x.hidden = false; });
+        } else {
+          allCs.forEach((x) => { x.hidden = !(x.axis === c.axis && x.key === c.key); });
+        }
+        redrawLocal(true);
+      });
+    }
     const subBadge = tr.querySelector('.stat-sub');
     if (subBadge && subs.length > 1) {
       subBadge.addEventListener('click', () => {

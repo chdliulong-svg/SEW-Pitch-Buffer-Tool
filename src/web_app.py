@@ -1177,30 +1177,151 @@ def _downsample_indices(sel, series_vals, maxp):
     return sel[out]
 
 
+def _find_sig_by_hint(ax_sigs, preferred_keys, label_terms=(), key_terms=(), exclude_terms=()):
+    for k in preferred_keys:
+        s = ax_sigs.get(k)
+        if s is not None and _is_numeric(s):
+            return s
+    for s in ax_sigs.values():
+        if not _is_numeric(s):
+            continue
+        sk = s.key or ''
+        sl = s.label or ''
+        if any(ex in sk or ex in sl for ex in exclude_terms):
+            continue
+        if any(t in sl for t in label_terms) or any(t in sk for t in key_terms):
+            return s
+    return None
+
+
 def _resolve_derived_signal(res, axis, key):
-    """计算派生虚拟信号（如 __derived__:pos_err = 目标位置给定 - 编码器位置）。"""
-    if key != '__derived__:pos_err':
+    """计算派生虚拟信号：跟随误差、三轴极差、功率估算、位置微分等。"""
+    from buffer_decoder import Sig
+    n_t = len(res.t) if res.t is not None else 0
+    if n_t <= 0:
         return None
-    ax_sigs = res.axes.get(axis, {})
-    if not ax_sigs:
+
+    def _get_ax_pos(a):
+        s = res.axes.get(a, {})
+        return _find_sig_by_hint(s, ('gPitPosEnc1[%d]' % (a - 1),), ('编码器位置',), ('PosEnc',), ('AntiWT',))
+
+    def _get_ax_spd(a):
+        s = res.axes.get(a, {})
+        return _find_sig_by_hint(s, ('gPitSpeed[%d]' % (a - 1),), ('实际速度',), ('PitSpeed',), ('AntiWT',))
+
+    def _get_ax_cur(a):
+        s = res.axes.get(a, {})
+        return _find_sig_by_hint(s, ('gPitDrvCurrentInv[%d]' % (a - 1),), ('驱动电流',), ('DrvCurrent',))
+
+    def _get_ax_bus(a):
+        s = res.axes.get(a, {})
+        return _find_sig_by_hint(s, ('gPitch%dDCBusVoltage' % a,), ('母线电压',), ('DCBusVoltage',))
+
+    if key == '__derived__:pos_err':
+        ax_sigs = res.axes.get(axis, {})
+        if not ax_sigs:
+            return None
+        ai = axis - 1
+        set_sig = _find_sig_by_hint(
+            ax_sigs,
+            ('PitBladePosSetVal[%d]' % ai, 'gPitPosSet[%d]' % ai),
+            ('目标位置给定',),
+            ('PosSet',),
+            ('AntiWT', '抗涡激'),
+        )
+        enc_sig = _get_ax_pos(axis)
+        if set_sig is None or enc_sig is None:
+            return None
+        n = min(len(set_sig.v), len(enc_sig.v), n_t)
+        if n <= 0:
+            return None
+        dsig = Sig(key, '位置跟随误差(给定-反馈)', enc_sig.unit or '°', 'analog', 'derived')
+        dsig.t = res.t[:n]
+        dsig.v = np.asarray(set_sig.v[:n], dtype=np.float64) - np.asarray(enc_sig.v[:n], dtype=np.float64)
+        return dsig
+
+    if key in ('__derived__:spread_pos', '__derived__:spread_spd', '__derived__:spread_cur'):
+        getter, label, unit = {
+            '__derived__:spread_pos': (_get_ax_pos, '三轴位置极差 (max-min)', '°'),
+            '__derived__:spread_spd': (_get_ax_spd, '三轴速度极差 (max-min)', '°/s'),
+            '__derived__:spread_cur': (_get_ax_cur, '三轴电流极差 (max-min)', 'A'),
+        }[key]
+        sigs = [getter(a) for a in (1, 2, 3)]
+        sigs = [s for s in sigs if s is not None]
+        if len(sigs) < 2:
+            return None
+        n = min(n_t, *(len(s.v) for s in sigs))
+        if n <= 0:
+            return None
+        mat = np.vstack([np.asarray(s.v[:n], dtype=np.float64) for s in sigs])
+        with np.errstate(all='ignore'):
+            spread = np.nanmax(mat, axis=0) - np.nanmin(mat, axis=0)
+        dsig = Sig(key, label, sigs[0].unit or unit, 'analog', 'derived')
+        dsig.t = res.t[:n]
+        dsig.v = spread
+        return dsig
+
+    if key == '__derived__:power_est':
+        bus_sig = _get_ax_bus(axis)
+        cur_sig = _get_ax_cur(axis)
+        if bus_sig is None or cur_sig is None:
+            return None
+        n = min(len(bus_sig.v), len(cur_sig.v), n_t)
+        if n <= 0:
+            return None
+        dsig = Sig(key, '估算电功率 (Ubus×I)', 'W', 'analog', 'derived')
+        dsig.t = res.t[:n]
+        dsig.v = np.asarray(bus_sig.v[:n], dtype=np.float64) * np.asarray(cur_sig.v[:n], dtype=np.float64)
+        return dsig
+
+    if key == '__derived__:dpos_dt':
+        enc_sig = _get_ax_pos(axis)
+        if enc_sig is None:
+            return None
+        n = min(len(enc_sig.v), n_t)
+        if n < 2:
+            return None
+        pos = np.asarray(enc_sig.v[:n], dtype=np.float64)
+        ts = np.asarray(res.t[:n], dtype=np.float64)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            dp = np.diff(pos, prepend=pos[0])
+            dt = np.diff(ts, prepend=ts[0])
+            vel = np.where(np.isfinite(dt) & (dt > 1e-6), dp / dt, np.nan)
+        vel[0] = vel[1] if n > 1 else np.nan
+        dsig = Sig(key, '位置微分速度 (dθ/dt)', '°/s', 'analog', 'derived')
+        dsig.t = res.t[:n]
+        dsig.v = vel
+        return dsig
+
+    return None
+
+
+def _get_raw_channel_sig(res, s_dict, key):
+    """读取未映射的原始通道（key 形如 __raw__:<channel_name>），结果缓存在会话中。"""
+    if not key.startswith('__raw__:'):
         return None
-    ai = axis - 1
-    set_sig = (ax_sigs.get('gPitPosSet[%d]' % ai)
-               or next((s for s in ax_sigs.values()
-                        if _is_numeric(s) and ('目标位置给定' in (s.label or '') or 'PosSet' in (s.key or ''))), None))
-    enc_sig = (ax_sigs.get('gPitPosEnc1[%d]' % ai)
-               or next((s for s in ax_sigs.values()
-                        if _is_numeric(s) and ('编码器位置' in (s.label or '') or 'PosEnc' in (s.key or ''))), None))
-    if set_sig is None or enc_sig is None:
+    ch_name = key[len('__raw__:'):]
+    if not ch_name:
         return None
-    n = min(len(set_sig.v), len(enc_sig.v))
-    if n <= 0:
+    raw_cache = s_dict.get('_raw_columns')
+    if raw_cache is None:
+        p = s_dict.get('path')
+        if not p or not os.path.isfile(p):
+            return None
+        cols, _meta = read_raw_table(p)
+        raw_cache = cols
+        s_dict['_raw_columns'] = raw_cache
+    arr = raw_cache.get(ch_name)
+    if arr is None:
         return None
     from buffer_decoder import Sig
-    dsig = Sig('__derived__:pos_err', '位置跟随误差(给定-反馈)', enc_sig.unit or '°', 'analog', 'derived')
-    dsig.t = res.t[:n] if res.t is not None else None
-    dsig.v = np.asarray(set_sig.v[:n], dtype=np.float64) - np.asarray(enc_sig.v[:n], dtype=np.float64)
-    return dsig
+    arr_f = np.asarray(arr, dtype=np.float64) if getattr(arr, 'dtype', None) is not None and arr.dtype.kind in 'fiu' else None
+    if arr_f is None or arr_f.size == 0:
+        return None
+    sig = Sig(key, ch_name + ' (原始)', '', 'analog', 'raw')
+    sig.t = res.t[:min(len(res.t), len(arr_f))] if res.t is not None else None
+    sig.v = arr_f
+    return sig
 
 
 @app.post('/api/series')
@@ -1228,6 +1349,8 @@ def series(req: SeriesReq):
         sig = res.axes.get(axis, {}).get(key)
         if sig is None and key.startswith('__derived__:'):
             sig = _resolve_derived_signal(res, axis, key)
+        elif sig is None and key.startswith('__raw__:'):
+            sig = _get_raw_channel_sig(res, s, key)
         ok = sig is not None and _is_numeric(sig)
         resolved.append((axis, key, sig, ok))
 
@@ -1536,6 +1659,573 @@ def export_csv(sid: str):
     return StreamingResponse(
         gen(), media_type='text/csv; charset=utf-8',
         headers={'Content-Disposition': content_disp})
+
+
+# ============================================================
+# 增强导出：当前窗口曲线 CSV / 解码事件 CSV / HTML 诊断报告
+# ============================================================
+class ExportWindowReq(BaseModel):
+    sessionId: str
+    keys: list[SeriesKeyReq]
+    start: float | None = None
+    end: float | None = None
+
+
+@app.post('/api/export/window')
+def export_window_csv(req: ExportWindowReq):
+    """导出指定曲线与时间窗口的 CSV（含时间戳与相对时间）"""
+    if not req.keys or len(req.keys) > 64:
+        raise HTTPException(400, '请选择 1~64 条曲线')
+    s = _get_session(req.sessionId)
+    res = s['result']
+    t_all = res.t
+    if len(t_all) == 0:
+        raise HTTPException(400, '当前会话无时间序列数据')
+    lo = req.start if req.start is not None else float(t_all[0])
+    hi = req.end if req.end is not None else float(t_all[-1])
+    sel = np.where((t_all >= lo) & (t_all <= hi))[0]
+
+    cols = []
+    for item in req.keys:
+        ax = int(item.axis)
+        key = item.key
+        sig = res.axes.get(ax, {}).get(key)
+        if sig is None and key.startswith('__derived__:'):
+            sig = _resolve_derived_signal(res, ax, key)
+        elif sig is None and key.startswith('__raw__:'):
+            sig = _get_raw_channel_sig(res, s, key)
+        if sig is not None and _is_numeric(sig):
+            ax_name = '主控' if ax == 0 else ('轴%d' % ax)
+            unit_part = (' [%s]' % sig.unit) if sig.unit else ''
+            cols.append(('%s %s%s' % (ax_name, sig.label or key, unit_part), sig.v))
+
+    if not cols:
+        raise HTTPException(400, '未找到可导出的数值曲线')
+
+    def _csv_cell(txt):
+        st = str(txt)
+        if any(ch in st for ch in (',', '"', '\n', '\r')):
+            return '"' + st.replace('"', '""') + '"'
+        return st
+
+    def gen():
+        header = ['Timestamp', 'RelTime(s)'] + [c[0] for c in cols]
+        yield '\ufeff' + ','.join(_csv_cell(h) for h in header) + '\n'
+        isfinite = math.isfinite
+        ts_strs = res.time_strings or []
+        for idx in sel:
+            i = int(idx)
+            row = [
+                ts_strs[i] if i < len(ts_strs) else '',
+                '%.6f' % float(t_all[i]) if isfinite(float(t_all[i])) else '',
+            ]
+            for _, arr in cols:
+                if i < len(arr):
+                    v = float(arr[i])
+                    row.append('%.6g' % v if isfinite(v) else '')
+                else:
+                    row.append('')
+            yield ','.join(_csv_cell(x) for x in row) + '\n'
+
+    base = s['name'][:-4] if s['name'].lower().endswith(('.sec', '.csv')) else s['name']
+    fname = '%s_window.csv' % base
+    ascii_fb = ''.join(ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_' for ch in fname).strip() or 'window.csv'
+    encoded = urllib.parse.quote(fname, safe='')
+    return StreamingResponse(
+        gen(), media_type='text/csv; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{encoded}'})
+
+
+def _build_split_event_rows(res, include_checks=True):
+    """将事件（及可选的三轴一致性检查）按 (开始时间, 结束时间, 类别) 合并，拆分为 轴1 / 轴2 / 轴3 / 主控 / 三轴一致性 列。"""
+    ts_strs = res.time_strings or []
+    kind_map = {'fault': '故障', 'mode': '模式', 'state': '状态量', 'ctrl': '控制字'}
+
+    def _fmt_item(ev):
+        code = (ev.get('code') or ev.get('signal') or '').strip()
+        desc = (ev.get('desc') or '').strip()
+        if code and desc and code not in desc:
+            return '[%s] %s' % (code, desc)
+        return desc or code
+
+    merged = {}
+
+    def _put(item, cat, col_key):
+        t = item.get('t')
+        end_t = item.get('end_t')
+        t_key = round(float(t), 4) if isinstance(t, (int, float)) and math.isfinite(t) else None
+        e_key = round(float(end_t), 4) if isinstance(end_t, (int, float)) and math.isfinite(end_t) else None
+        rk = (t_key if t_key is not None else -1e18, e_key if e_key is not None else -1e18, cat)
+        row = merged.get(rk)
+        if row is None:
+            idx = item.get('idx')
+            ts_txt = ''
+            if isinstance(idx, int) and 0 <= idx < len(ts_strs):
+                ts_txt = ts_strs[idx]
+            row = {
+                't': t,
+                'end_t': end_t,
+                'ts': ts_txt,
+                'cat': cat,
+                'kinds': [],
+                'ax1': [],
+                'ax2': [],
+                'ax3': [],
+                'main': [],
+                'cmp': [],
+            }
+            merged[rk] = row
+        k_txt = kind_map.get(item.get('kind', ''), item.get('kind', '') or '')
+        if k_txt and k_txt not in row['kinds']:
+            row['kinds'].append(k_txt)
+        row[col_key].append(_fmt_item(item))
+
+    for e in (res.events or []):
+        ax = e.get('axis')
+        ck = 'ax1' if ax == 1 else ('ax2' if ax == 2 else ('ax3' if ax == 3 else 'main'))
+        _put(e, '事件', ck)
+
+    if include_checks:
+        for c in (getattr(res, 'checks', None) or []):
+            _put(c, '三轴一致性', 'cmp')
+
+    return sorted(
+        merged.values(),
+        key=lambda r: (
+            float(r['t']) if isinstance(r['t'], (int, float)) and math.isfinite(r['t']) else -1e18,
+            float(r['end_t']) if isinstance(r['end_t'], (int, float)) and math.isfinite(r['end_t']) else -1e18,
+            r['cat'],
+        ),
+    )
+
+
+@app.get('/api/export/events/{sid}')
+def export_events_csv(sid: str):
+    """导出解码后的事件时间线与三轴一致性检查结果 CSV（按 轴1 / 轴2 / 轴3 分列）"""
+    s = _get_session(sid)
+    res = s['result']
+
+    def _csv_cell(txt):
+        st = str(txt if txt is not None else '')
+        if any(ch in st for ch in (',', '"', '\n', '\r')):
+            return '"' + st.replace('"', '""') + '"'
+        return st
+
+    def _fmt_t(v):
+        return ('%.4f' % v) if isinstance(v, (int, float)) and math.isfinite(v) else ''
+
+    sorted_rows = _build_split_event_rows(res)
+
+    def gen():
+        header = ['开始时间(s)', '结束时间(s)', '时间戳', '类别', '类型', '轴1', '轴2', '轴3', '主控', '三轴一致性']
+        yield '\ufeff' + ','.join(_csv_cell(h) for h in header) + '\n'
+        for r in sorted_rows:
+            yield ','.join(_csv_cell(x) for x in [
+                _fmt_t(r['t']),
+                _fmt_t(r['end_t']),
+                r['ts'],
+                r['cat'],
+                '/'.join(r['kinds']),
+                '；'.join(r['ax1']),
+                '；'.join(r['ax2']),
+                '；'.join(r['ax3']),
+                '；'.join(r['main']),
+                '；'.join(r['cmp']),
+            ]) + '\n'
+
+    base = s['name'][:-4] if s['name'].lower().endswith(('.sec', '.csv')) else s['name']
+    fname = '%s_events.csv' % base
+    ascii_fb = ''.join(ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_' for ch in fname).strip() or 'events.csv'
+    encoded = urllib.parse.quote(fname, safe='')
+    return StreamingResponse(
+        gen(), media_type='text/csv; charset=utf-8',
+        headers={'Content-Disposition': f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{encoded}'})
+
+
+@app.get('/api/report/{sid}', response_class=HTMLResponse)
+def export_html_report(sid: str):
+    """生成可离线保存/打印的 HTML 诊断摘要报告"""
+    import html as _html
+    s = _get_session(sid)
+    res = s['result']
+    ov = _overview(res, sid, s['name'])
+    snap_resp = json.loads(snapshot(sid).body.decode('utf-8'))
+    cq = getattr(res, 'comm_quality', None) or {}
+    checks = getattr(res, 'checks', None) or []
+
+    def _e(v):
+        return _html.escape(str(v if v is not None else '—'))
+
+    meta = ov.get('meta', {})
+    cov = ov.get('pfuCoverage', {})
+
+    fault_rows = []
+    for f in snap_resp.get('faults', []):
+        ax = f.get('axis')
+        eb = f.get('errorBit', {})
+        seen = f.get('seen', [])
+        codes = '、'.join(_e(it.get('code') or it.get('label')) for it in seen) if seen else '无'
+        vendor = (cov.get(str(ax)) or cov.get(ax) or {}).get('vendor') or '默认'
+        eb_txt = '触发中' if eb.get('atTrigger') else ('曾触发 %d 次 (%.2fs)' % (eb.get('edges', 0), eb.get('duration', 0)) if eb.get('seen') else '未触发')
+        fault_rows.append(
+            f'<tr><td>轴{ax}</td><td>{_e(vendor)}</td><td>{_e(f.get("rawHex"))}</td><td>{_e(eb_txt)}</td><td>{codes}</td></tr>'
+        )
+
+    snap_rows = []
+    for r in snap_resp.get('rows', []):
+        vals = r.get('values', [None, None, None])
+        fmt_v = lambda x: ('%.3f' % x) if isinstance(x, (int, float)) else '—'
+        snap_rows.append(
+            f'<tr><td>{_e(r.get("label"))}</td><td>{_e(r.get("unit"))}</td><td>{fmt_v(vals[0])}</td><td>{fmt_v(vals[1])}</td><td>{fmt_v(vals[2])}</td></tr>'
+        )
+
+    comm_rows = []
+    for ax_c in (cq.get('axes') or []):
+        comm_rows.append(
+            f'<tr><td>轴{_e(ax_c.get("axis"))}</td><td>{_e(ax_c.get("grade"))}</td>'
+            f'<td>{_e(ax_c.get("onlineRate"))}%</td><td>{_e(ax_c.get("heartbeatEdges"))}</td>'
+            f'<td>{_e(ax_c.get("maxGap"))}s</td><td>{_e(ax_c.get("interruptCount"))}</td></tr>'
+        )
+
+    def _fmt_t(v):
+        return ('%.3fs' % v) if isinstance(v, (int, float)) and math.isfinite(v) else '—'
+
+    # 三轴一致性独立章节：仅展示结论，详情用 <details> 默认折叠
+    if checks:
+        cmp_by_item = {}
+        for c in checks:
+            name = (c.get('code') or c.get('signal') or '一致性检查').strip()
+            cmp_by_item[name] = cmp_by_item.get(name, 0) + 1
+        sum_parts = [f'{_e(k)}（{v} 处）' for k, v in cmp_by_item.items()]
+        cmp_conclusion = f'<div class="cmp-concl bad">发现三轴不一致：共 {len(checks)} 条记录 — {"、".join(sum_parts)}</div>'
+        cmp_detail_rows = []
+        for c in checks[:200]:
+            t_s = _fmt_t(c.get('t'))
+            t_e = _fmt_t(c.get('end_t'))
+            t_sp = t_s if (not c.get('end_t') or t_e == t_s) else f'{t_s} ~ {t_e}'
+            cmp_detail_rows.append(
+                f'<tr><td style="white-space:nowrap">{_e(t_sp)}</td>'
+                f'<td>{_e(c.get("code") or c.get("signal"))}</td>'
+                f'<td>{_e(c.get("desc"))}</td></tr>'
+            )
+        cmp_section_html = (
+            cmp_conclusion
+            + f'<details class="cmp-details"><summary>展开查看不一致明细（{len(checks)} 条）</summary>'
+            + f'<table><thead><tr><th>时间</th><th>检查项</th><th>详情</th></tr></thead><tbody>{"".join(cmp_detail_rows)}</tbody></table></details>'
+        )
+    else:
+        cmp_section_html = '<div class="cmp-concl ok">正常：记录期内三轴版本号、机型代号等一致性检查未发现异常。</div>'
+
+    split_ev_rows = _build_split_event_rows(res, include_checks=False)
+    ev_rows = []
+    for r in split_ev_rows[:200]:
+        t_start = _fmt_t(r['t'])
+        t_end = _fmt_t(r['end_t'])
+        t_span = t_start if (not r['end_t'] or t_end == t_start) else f'{t_start} ~ {t_end}'
+        ev_rows.append(
+            f'<tr><td style="white-space:nowrap">{_e(t_span)}</td>'
+            f'<td>{_e("/".join(r["kinds"]) or r["cat"])}</td>'
+            f'<td>{_e("；".join(r["ax1"]) or "")}</td>'
+            f'<td>{_e("；".join(r["ax2"]) or "")}</td>'
+            f'<td>{_e("；".join(r["ax3"]) or "")}</td>'
+            f'<td>{_e("；".join(r["main"]) or "")}</td></tr>'
+        )
+
+    report_html = f'''<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>SPOT 诊断报告 - {_e(s['name'])}</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; color: #1e293b; margin: 24px auto; max-width: 1280px; padding: 0 20px; line-height: 1.5; }}
+  h1 {{ font-size: 20px; margin: 0 0 4px; color: #0f172a; }}
+  h2 {{ font-size: 15px; margin: 20px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #cbd5e1; color: #1e3a8a; }}
+  .sub {{ font-size: 12px; color: #64748b; margin-bottom: 16px; }}
+  .kpi {{ display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }}
+  .card {{ background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 12px; min-width: 140px; }}
+  .card .k {{ font-size: 11px; color: #64748b; }}
+  .card .v {{ font-size: 14px; font-weight: 600; }}
+  .cmp-concl {{ padding: 8px 12px; border-radius: 6px; font-size: 13px; margin-bottom: 8px; }}
+  .cmp-concl.ok {{ background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }}
+  .cmp-concl.bad {{ background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }}
+  .cmp-details summary {{ cursor: pointer; font-size: 12px; color: #2563eb; margin-bottom: 8px; user-select: none; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 12px; }}
+  th, td {{ border: 1px solid #e2e8f0; padding: 5px 8px; text-align: left; vertical-align: top; }}
+  th {{ background: #f1f5f9; font-weight: 600; }}
+  @media print {{ body {{ margin: 0; max-width: none; }} }}
+</style>
+</head>
+<body>
+<h1>SPOT 变桨 Buffer 诊断报告</h1>
+<div class="sub">文件：{_e(s['name'])} ｜ 配置：{_e(ov.get('mappingConfig'))} ｜ 生成时间：{_e(time.strftime('%Y-%m-%d %H:%M:%S'))}</div>
+<div class="kpi">
+  <div class="card"><div class="k">输入格式</div><div class="v">{_e(str(meta.get('source', 'sec')).upper())}</div></div>
+  <div class="card"><div class="k">采样行数 / 通道数</div><div class="v">{_e(meta.get('nRows'))} / {_e(meta.get('nChannels'))}</div></div>
+  <div class="card"><div class="k">记录时长</div><div class="v">{_e(round(float(meta.get('duration') or 0), 2))} s</div></div>
+  <div class="card"><div class="k">触发时刻</div><div class="v">{_e(snap_resp.get('timeString') or meta.get('triggerTime'))}</div></div>
+  <div class="card"><div class="k">事件数 / 一致性异常</div><div class="v">{len(res.events or [])} / {len(checks)}</div></div>
+</div>
+<h2>一、三轴驱动器故障诊断</h2>
+<table><thead><tr><th>轴</th><th>协议供应商</th><th>PFU32 原值</th><th>总故障位</th><th>记录期触发故障码</th></tr></thead><tbody>{''.join(fault_rows)}</tbody></table>
+<h2>二、触发时刻三轴关键量快照</h2>
+<table><thead><tr><th>参数</th><th>单位</th><th>轴1</th><th>轴2</th><th>轴3</th></tr></thead><tbody>{''.join(snap_rows)}</tbody></table>
+<h2>三、三轴通讯质量</h2>
+<table><thead><tr><th>轴</th><th>评级</th><th>在线率</th><th>心跳翻转</th><th>最大间隔</th><th>中断次数</th></tr></thead><tbody>{''.join(comm_rows) if comm_rows else '<tr><td colspan="6">无 20ms 高频段通讯评估数据</td></tr>'}</tbody></table>
+<h2>四、三轴一致性检查</h2>
+{cmp_section_html}
+<h2>五、事件时间线（按轴1/轴2/轴3分列，前 200 行）</h2>
+<table><thead><tr><th>时间</th><th>类型</th><th>轴1</th><th>轴2</th><th>轴3</th><th>主控</th></tr></thead><tbody>{''.join(ev_rows) if ev_rows else '<tr><td colspan="6">无事件记录</td></tr>'}</tbody></table>
+</body></html>'''
+
+    base = s['name'][:-4] if s['name'].lower().endswith(('.sec', '.csv')) else s['name']
+    fname = '%s_report.html' % base
+    ascii_fb = ''.join(ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_' for ch in fname).strip() or 'report.html'
+    encoded = urllib.parse.quote(fname, safe='')
+    return HTMLResponse(
+        content=report_html,
+        headers={'Content-Disposition': f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{encoded}'})
+
+
+# ============================================================
+# 未映射原始通道列表
+# ============================================================
+@app.get('/api/unmapped/{sid}')
+def list_unmapped_channels(sid: str):
+    """列出当前文件中尚未映射到信号树的原始数值通道"""
+    s = _get_session(sid)
+    res = s['result']
+    raw_cache = s.get('_raw_columns')
+    if raw_cache is None:
+        p = s.get('path')
+        if not p or not os.path.isfile(p):
+            raise HTTPException(404, '原始文件已不可用')
+        cols, _meta = read_raw_table(p)
+        raw_cache = cols
+        s['_raw_columns'] = raw_cache
+
+    mapped = set()
+    for ax in (0, 1, 2, 3):
+        for k in res.axes.get(ax, {}).keys():
+            mapped.add(k)
+            if k.endswith('_raw'):
+                mapped.add(k[:-4])
+            if '.' in k:
+                mapped.add(k.split('.', 1)[0])
+
+    skip_time = {'Year', 'Month', 'Day', 'Hour', 'Minute', 'Second', 'Millisecond', 'Timestamp'}
+    unmapped = []
+    for name, arr in raw_cache.items():
+        if name in skip_time or name in mapped:
+            continue
+        if getattr(arr, 'dtype', None) is None or arr.dtype.kind not in 'fiu':
+            continue
+        try:
+            fin = arr[np.isfinite(arr)]
+            changed = bool(fin.size > 0 and float(fin.max() - fin.min()) > 1e-12)
+            v_min = float(fin.min()) if fin.size else None
+            v_max = float(fin.max()) if fin.size else None
+        except Exception:
+            changed, v_min, v_max = False, None, None
+        unmapped.append({
+            'name': name,
+            'key': '__raw__:' + name,
+            'changed': changed,
+            'min': v_min,
+            'max': v_max,
+        })
+    unmapped.sort(key=lambda x: (not x['changed'], x['name'].lower()))
+    return {'total': len(unmapped), 'channels': unmapped}
+
+
+# ============================================================
+# FFT 频谱分析（基于 numpy.fft.rfft）
+# ============================================================
+class FftReq(BaseModel):
+    sessionId: str
+    keys: list[SeriesKeyReq]
+    start: float | None = None
+    end: float | None = None
+
+
+@app.post('/api/fft')
+def compute_fft(req: FftReq):
+    """计算指定曲线在当前时间窗口内的单边幅值谱"""
+    if not req.keys or len(req.keys) > 12:
+        raise HTTPException(400, '请选择 1~12 条曲线进行 FFT 分析')
+    s = _get_session(req.sessionId)
+    res = s['result']
+    t_all = res.t
+    lo = req.start if req.start is not None else float(t_all[0])
+    hi = req.end if req.end is not None else float(t_all[-1])
+    sel = np.where((t_all >= lo) & (t_all <= hi))[0]
+    if sel.size < 16:
+        raise HTTPException(400, '当前窗口采样点过少（至少需要 16 点）')
+
+    t_win = t_all[sel]
+    dts = np.diff(t_win)
+    dts = dts[np.isfinite(dts) & (dts > 1e-6)]
+    if dts.size == 0:
+        raise HTTPException(400, '无法确定采样间隔')
+    dt = float(np.median(dts))
+    fs = 1.0 / dt
+
+    out = []
+    for item in req.keys:
+        ax = int(item.axis)
+        key = item.key
+        sig = res.axes.get(ax, {}).get(key)
+        if sig is None and key.startswith('__derived__:'):
+            sig = _resolve_derived_signal(res, ax, key)
+        elif sig is None and key.startswith('__raw__:'):
+            sig = _get_raw_channel_sig(res, s, key)
+        if sig is None or not _is_numeric(sig):
+            continue
+        valid_sel = sel[sel < len(sig.v)]
+        if valid_sel.size < 16:
+            continue
+        y = np.asarray(sig.v[valid_sel], dtype=np.float64)
+        finite = np.isfinite(y)
+        if not np.all(finite):
+            if finite.sum() < 16:
+                continue
+            y = np.interp(np.arange(y.size), np.flatnonzero(finite), y[finite])
+        y = y - float(np.mean(y))
+        win = np.hanning(y.size)
+        spec = np.fft.rfft(y * win)
+        mag = (np.abs(spec) * 2.0 / np.sum(win)).tolist()
+        freqs = np.fft.rfftfreq(y.size, d=dt).tolist()
+        # 找主频（跳过直流）
+        peak_idx = int(np.argmax(mag[1:])) + 1 if len(mag) > 1 else 0
+        out.append({
+            'axis': ax,
+            'key': key,
+            'label': sig.label or key,
+            'unit': sig.unit or '',
+            'freqs': freqs,
+            'mag': mag,
+            'peakFreq': float(freqs[peak_idx]) if peak_idx < len(freqs) else 0.0,
+            'peakMag': float(mag[peak_idx]) if peak_idx < len(mag) else 0.0,
+        })
+    return {'fs': fs, 'nPoints': int(sel.size), 'dt': dt, 'spectra': out}
+
+
+# ============================================================
+# 自定义公式信号（安全 AST 求值，不使用 eval）
+# ============================================================
+class MathSeriesReq(BaseModel):
+    sessionId: str
+    expr: str
+    vars: dict[str, SeriesKeyReq]
+    label: str = ''
+    unit: str = ''
+
+
+def _safe_eval_math_ast(expr_str, env_arrays):
+    import ast
+    import operator
+
+    tree = ast.parse(expr_str, mode='eval')
+    bin_ops = {
+        ast.Add: operator.add,
+        ast.Sub: operator.sub,
+        ast.Mult: operator.mul,
+        ast.Div: operator.truediv,
+        ast.Pow: operator.pow,
+    }
+    un_ops = {
+        ast.UAdd: operator.pos,
+        ast.USub: operator.neg,
+    }
+
+    def _ma(arr, win):
+        w = max(1, min(int(win), 500))
+        if w <= 1:
+            return arr
+        a = np.asarray(arr, dtype=np.float64)
+        k = np.ones(w, dtype=np.float64) / w
+        return np.convolve(np.nan_to_num(a, nan=0.0), k, mode='same')
+
+    def _diff(arr):
+        a = np.asarray(arr, dtype=np.float64)
+        return np.diff(a, prepend=a[0]) if a.size else a
+
+    funcs = {
+        'abs': np.abs,
+        'sqrt': lambda x: np.sqrt(np.maximum(0.0, x)),
+        'max': np.maximum,
+        'min': np.minimum,
+        'diff': _diff,
+        'ma': _ma,
+    }
+
+    def _eval(node):
+        if isinstance(node, ast.Expression):
+            return _eval(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return float(node.value)
+        if isinstance(node, ast.Name):
+            if node.id not in env_arrays:
+                raise ValueError('未知变量: %s' % node.id)
+            return env_arrays[node.id]
+        if isinstance(node, ast.BinOp) and type(node.op) in bin_ops:
+            with np.errstate(all='ignore'):
+                return bin_ops[type(node.op)](_eval(node.left), _eval(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in un_ops:
+            return un_ops[type(node.op)](_eval(node.operand))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in funcs:
+            args = [_eval(a) for a in node.args]
+            with np.errstate(all='ignore'):
+                return funcs[node.func.id](*args)
+        raise ValueError('不支持的表达式语法')
+
+    return np.asarray(_eval(tree), dtype=np.float64)
+
+
+@app.post('/api/math_series')
+def eval_math_series(req: MathSeriesReq):
+    """安全计算自定义公式信号并注册为当前会话的虚拟信号"""
+    expr = (req.expr or '').strip()
+    if not expr or len(expr) > 200:
+        raise HTTPException(400, '请输入有效的公式表达式（1~200 字符）')
+    if not req.vars:
+        raise HTTPException(400, '请至少绑定一个变量')
+    s = _get_session(req.sessionId)
+    res = s['result']
+    env = {}
+    n_min = len(res.t)
+    for vname, ref in req.vars.items():
+        if not vname.isidentifier():
+            raise HTTPException(400, '非法变量名: %s' % vname)
+        ax = int(ref.axis)
+        sig = res.axes.get(ax, {}).get(ref.key)
+        if sig is None and ref.key.startswith('__derived__:'):
+            sig = _resolve_derived_signal(res, ax, ref.key)
+        elif sig is None and ref.key.startswith('__raw__:'):
+            sig = _get_raw_channel_sig(res, s, ref.key)
+        if sig is None or not _is_numeric(sig):
+            raise HTTPException(400, '变量 %s 绑定的信号不存在或非数值' % vname)
+        n_min = min(n_min, len(sig.v))
+        env[vname] = np.asarray(sig.v, dtype=np.float64)
+    if n_min <= 0:
+        raise HTTPException(400, '数据为空')
+    env = {k: v[:n_min] for k, v in env.items()}
+    try:
+        vals = _safe_eval_math_ast(expr, env)
+    except Exception as exc:
+        raise HTTPException(400, '公式计算失败：%s' % exc)
+    if vals.ndim == 0:
+        vals = np.full(n_min, float(vals), dtype=np.float64)
+    if vals.shape[0] != n_min:
+        raise HTTPException(400, '公式输出长度与时间轴不一致')
+
+    from buffer_decoder import Sig
+    mkey = '__math__:' + uuid.uuid4().hex[:8]
+    lbl = (req.label or '').strip() or expr
+    msig = Sig(mkey, lbl, (req.unit or '').strip(), 'analog', 'derived')
+    msig.t = res.t[:n_min]
+    msig.v = vals
+    res.axes.setdefault(0, {})[mkey] = msig
+    return {'ok': True, 'axis': 0, 'key': mkey, 'label': lbl, 'unit': msig.unit}
 
 
 # ============================================================
