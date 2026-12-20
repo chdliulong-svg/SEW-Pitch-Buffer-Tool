@@ -42,7 +42,18 @@
     <label class="btn primary" for="fileInput">📂 打开 Buffer</label>
     <input type="file" id="fileInput" accept=".sec,.csv" multiple hidden>
     <button type="button" class="btn" id="btnOnlineBuffer" title="按机型、时间与正/反向关键词在线查询并下载打开 Buffer">🌐 在线 Buffer</button>
-    <button class="btn" id="btnExport" disabled>💾 导出 CSV</button>
+    <div class="pop-anchor">
+      <button class="btn" id="btnExport" disabled title="导出原始宽表 / 当前图窗口 CSV / 事件清单 / 诊断报告 / 导出 PNG">💾 导出 ▾</button>
+      <div class="pt-popover export-pop" id="exportMenu" hidden>
+        <div class="pop-title">导出数据与报告</div>
+        <button type="button" class="pop-item" id="btnExpRaw">原始解密宽表 CSV (_raw.csv)</button>
+        <button type="button" class="pop-item" id="btnExpWin">当前图 / 当前时间窗 CSV</button>
+        <button type="button" class="pop-item" id="btnExpEvents">事件与三轴一致性清单 CSV</button>
+        <div class="pop-sep"></div>
+        <button type="button" class="pop-item" id="btnExpReport">生成 HTML 诊断报告</button>
+        <button type="button" class="pop-item" id="btnPng" title="把当前图形保存为高清 PNG">📷 导出当前波形图 PNG</button>
+      </div>
+    </div>
     <span class="actions-sep" aria-hidden="true"></span>
     <div class="map-group">
       <select class="map-sel" id="selMapping" title="选择通讯协议映射配置文件"></select>
@@ -96,6 +107,12 @@
         <div class="pt-popover compare-pop" id="compareMenu" hidden>
           <div class="pop-title">快捷对比与派生预设</div>
           <button type="button" class="pop-item" id="btnPlotFollowErr" title="计算并绘制三轴 目标位置给定 - 编码器位置 跟随误差">三轴跟随误差 (给定-反馈)</button>
+          <button type="button" class="pop-item" id="btnPlotSpreadPos" title="计算三轴编码器位置 max-min 极差">三轴位置极差 (max-min)</button>
+          <button type="button" class="pop-item" id="btnPlotSpreadSpd" title="计算三轴实际速度 max-min 极差">三轴速度极差 (max-min)</button>
+          <button type="button" class="pop-item" id="btnPlotSpreadCur" title="计算三轴驱动电流 max-min 极差">三轴电流极差 (max-min)</button>
+          <button type="button" class="pop-item" id="btnPlotPowerEst" title="计算三轴估算电功率 (母线电压×驱动电流)">三轴电功率估算 (U×I)</button>
+          <button type="button" class="pop-item" id="btnPlotMath" title="输入自定义数学公式生成虚拟信号">ƒ(x) 自定义公式信号…</button>
+          <div class="pop-sep"></div>
           <button type="button" class="pop-item" id="btnPlotVer" title="三轴变桨程序版本号同图对比（gsPitchVersion / 2 / 3）">三轴版本号</button>
           <button type="button" class="pop-item" id="btnPlotType" title="三轴机型代号同图对比（AI_Pitch_Pit{1,2,3}TypeCode）">三轴机型代号</button>
           <button type="button" class="pop-item" data-cmp="pos">三轴编码器位置 (°)</button>
@@ -148,6 +165,8 @@
           </select>
           <input id="evFilter" class="ev-filter" type="text" placeholder="搜索状态/信号/描述…">
           <span class="ev-count" id="evCount">0 条</span>
+          <button type="button" class="btn tiny" id="btnPrevEv" title="跳转到上一条筛选事件 (Alt+P)">◀</button>
+          <button type="button" class="btn tiny" id="btnNextEv" title="跳转到下一条筛选事件 (Alt+N)">▶</button>
           <div class="ev-view-sw" id="evViewSwitch" title="切换事件时间线显示方式">
             <button type="button" class="pill active" data-evview="timeline">图形</button>
             <button type="button" class="pill" data-evview="table">列表</button>
@@ -244,6 +263,7 @@
       <div class="tab-pane" id="pane-stats">
         <div class="stats-tools">
           <span class="stats-hint" id="statsHint"></span>
+          <button type="button" class="btn tiny" id="btnCopyStats" title="复制曲线统计表（制表符分隔，可直接粘贴到 Excel）">📋 复制统计</button>
           <label class="chk stats-win-chk" title="勾选后仅计算当前可见 X 轴窗口内的统计值"><input type="checkbox" id="chkStatsWindow">仅统计当前窗口</label>
         </div>
         <div class="stats-body" id="statsBody">
@@ -302,7 +322,7 @@
         <label class="chk" title="Y 轴随 X 范围自动贴合当前可见数据"><input type="checkbox" id="chkAutoY" checked>自动Y</label>
         <label class="chk" title="按信号单位/类型自动分配多个独立 Y 轴"><input type="checkbox" id="chkMultiY">多Y轴</label>
         <button class="btn tiny" id="btnFit" title="恢复 X/Y 全量范围 (快捷键 R / 双击画布)">⌂ 复位</button>
-        <span class="win-span" id="winSpan" title="当前可见时间窗">—</span>
+        <button type="button" class="win-span win-span-btn" id="winSpan" title="当前可见时间窗 · 点击可精确输入起止时间/Y轴范围">—</button>
         <span class="pt-sep"></span>
         <button class="pt-btn" id="btnMeasureAB" title="开启 A/B 双游标测差值：点击画布依次放置光标 A 与 B，查看 Δt / Δy (快捷键 M)">📏 双游标</button>
         <button class="btn tiny" id="btnClearAB" hidden title="清除 A/B 双游标">清游标</button>
@@ -317,6 +337,7 @@
             <label class="chk" title="在故障触发点位置绘制竖直参考线"><input type="checkbox" id="chkTrigger" checked>触发参考线</label>
             <label class="chk" title="在各数据点显示标记"><input type="checkbox" id="chkPoints">显示数据点</label>
             <label class="chk" title="各曲线按 0~100% 归一化叠加对比（悬停仍显示原始值）"><input type="checkbox" id="chkNorm">0~100% 归一化</label>
+            <label class="chk" title="开启归一化时仅按当前可见时间窗口的极值缩放"><input type="checkbox" id="chkNormWin">按当前窗口归一化</label>
             <div class="pop-row">
               <span class="pt-label">曲线线宽</span>
               <select id="selWidth" class="mini-select" title="曲线线宽">
@@ -329,7 +350,21 @@
           </div>
         </div>
         <div class="pagebar-spacer"></div>
-        <button class="btn tiny" id="btnPng" title="把当前图形保存为高清 PNG">📷 导出图片</button>
+        <div class="pop-anchor">
+          <button class="btn tiny" id="btnToolsMenu" title="进阶分析工具：FFT 频谱、阈值越限、跨文件对比、未映射通道、多文件汇总、快捷键">🧰 分析工具 ▾</button>
+          <div class="pt-popover tools-pop" id="toolsMenu" hidden>
+            <button type="button" class="pop-item" id="btnOpenFft">📊 FFT 频谱分析…</button>
+            <button type="button" class="pop-item" id="btnOpenThresholds">🚩 阈值参考线与越限…</button>
+            <button type="button" class="pop-item" id="btnOpenCrossCmp">⧉ 跨文件触发对齐叠加…</button>
+            <div class="pop-sep"></div>
+            <button type="button" class="pop-item" id="btnOpenBatch">📋 多文件批量汇总看板…</button>
+            <button type="button" class="pop-item" id="btnOpenUnmapped">🔍 查看未映射原始通道…</button>
+            <div class="pop-sep"></div>
+            <button type="button" class="pop-item" id="btnOpenMath">ƒ(x) 自定义公式信号…</button>
+            <button type="button" class="pop-item" id="btnOpenShortcuts">⌨ 快捷键速查 (?)</button>
+          </div>
+        </div>
+        <button type="button" class="btn tiny" id="btnExpCopyPng" title="复制当前波形图 PNG 到剪贴板（可直接 Ctrl+V 粘贴）">📋 复制图片</button>
       </div>
       <div class="ab-bar" id="abBar" hidden></div>
       <div class="plot-host" id="plotHost">
@@ -483,11 +518,177 @@
 <!-- 提示 -->
 <div class="toast" id="toast" hidden></div>
 
+<!-- 快捷键速查弹窗 -->
+<dialog class="info-dialog compact-dialog" id="shortcutModal" closedby="any">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title">⌨ 快捷键速查</h2>
+    <button type="button" class="btn tiny" data-close-dialog="shortcutModal">✕ 关闭</button>
+  </div>
+  <div class="info-modal-body sc-grid">
+    <div><kbd>P</kbd> / <kbd>Z</kbd></div><div>拖动模式 / 框选放大模式</div>
+    <div><kbd>+</kbd> / <kbd>-</kbd></div><div>时间轴放大 / 缩小 2 倍</div>
+    <div><kbd>←</kbd> / <kbd>→</kbd></div><div>时间轴向左 / 向右平移</div>
+    <div><kbd>Alt+←</kbd> / <kbd>Alt+→</kbd></div><div>缩放历史后退 / 前进</div>
+    <div><kbd>T</kbd> / <kbd>R</kbd></div><div>聚焦触发点 / 复位全量视图</div>
+    <div><kbd>M</kbd></div><div>开启/关闭 A/B 双游标模式</div>
+    <div><kbd>A</kbd> / <kbd>B</kbd></div><div>在当前悬停时刻放下光标 A / B</div>
+    <div><kbd>/</kbd></div><div>聚焦左侧信号过滤框</div>
+    <div><kbd>[</kbd> / <kbd>]</kbd></div><div>切换上/下一个已打开文件</div>
+    <div><kbd>1</kbd> ~ <kbd>5</kbd></div><div>切换上方诊断面板页签</div>
+    <div><kbd>Alt+P</kbd> / <kbd>Alt+N</kbd></div><div>跳到上一条 / 下一条筛选事件</div>
+    <div><kbd>Esc</kbd></div><div>退出子图全屏 / 关闭菜单</div>
+    <div><kbd>?</kbd></div><div>打开/关闭此快捷键速查</div>
+  </div>
+</dialog>
+
+<!-- 精确范围跳转弹窗 -->
+<dialog class="info-dialog compact-dialog" id="rangeJumpModal" closedby="any">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title">⏱ 精确时间与 Y 轴范围</h2>
+    <button type="button" class="btn tiny" data-close-dialog="rangeJumpModal">✕ 关闭</button>
+  </div>
+  <form class="info-modal-body dlg-form" id="rangeJumpForm">
+    <div class="dlg-row"><label>X 开始 (s)</label><input type="number" step="any" id="rjXMin" class="ol-input"></div>
+    <div class="dlg-row"><label>X 结束 (s)</label><input type="number" step="any" id="rjXMax" class="ol-input"></div>
+    <div class="dlg-row"><label>Y 下限 (可选)</label><input type="number" step="any" id="rjYMin" class="ol-input" placeholder="留空自动"></div>
+    <div class="dlg-row"><label>Y 上限 (可选)</label><input type="number" step="any" id="rjYMax" class="ol-input" placeholder="留空自动"></div>
+    <div class="dlg-acts">
+      <button type="button" class="btn tiny" id="btnRjFull">全量范围</button>
+      <button type="submit" class="btn primary tiny">应用范围</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 阈值参考线弹窗 -->
+<dialog class="info-dialog compact-dialog" id="thresholdModal" closedby="any">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title">🚩 阈值参考线与越限统计</h2>
+    <button type="button" class="btn tiny" data-close-dialog="thresholdModal">✕ 关闭</button>
+  </div>
+  <div class="info-modal-body">
+    <form class="dlg-inline-form" id="thresholdForm">
+      <input type="number" step="any" id="thVal" class="ol-input" placeholder="阈值 Y" required style="width:96px">
+      <input type="text" id="thLabel" class="ol-input" placeholder="标签（如 过压750V）" style="flex:1">
+      <input type="color" id="thColor" value="#ef4444" title="线色" style="width:32px;height:28px;border:none;background:none;cursor:pointer">
+      <button type="submit" class="btn primary tiny">＋ 添加</button>
+    </form>
+    <div id="thresholdList" class="th-list"></div>
+  </div>
+</dialog>
+
+<!-- 自定义公式信号弹窗 -->
+<dialog class="info-dialog compact-dialog" id="mathModal" closedby="any">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title">ƒ(x) 自定义公式信号</h2>
+    <button type="button" class="btn tiny" data-close-dialog="mathModal">✕ 关闭</button>
+  </div>
+  <form class="info-modal-body dlg-form" id="mathForm">
+    <div class="dlg-row"><label>变量 a</label><select id="mathVarA" class="mini-select" style="flex:1"></select></div>
+    <div class="dlg-row"><label>变量 b</label><select id="mathVarB" class="mini-select" style="flex:1"></select></div>
+    <div class="dlg-row"><label>公式表达式</label><input type="text" id="mathExpr" class="ol-input" value="a - b" placeholder="如 a - b, abs(a - b), ma(a, 5), diff(a)" style="flex:1" required></div>
+    <div class="dlg-row"><label>显示名称</label><input type="text" id="mathLabel" class="ol-input" placeholder="可选，默认显示公式" style="flex:1"></div>
+    <div class="dlg-row"><label>单位</label><input type="text" id="mathUnit" class="ol-input" placeholder="可选" style="width:100px"></div>
+    <div class="dlg-hint">支持运算：<code>+ - * / **</code> 与函数 <code>abs()</code> <code>sqrt()</code> <code>max()</code> <code>min()</code> <code>diff()</code> <code>ma(x, n)</code></div>
+    <div class="dlg-acts">
+      <button type="submit" class="btn primary tiny">计算并加入当前页</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- FFT 频谱分析弹窗 -->
+<dialog class="info-dialog wide-dialog" id="fftModal" closedby="any">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title">📊 FFT 频谱分析（当前时间窗）</h2>
+    <button type="button" class="btn tiny" data-close-dialog="fftModal">✕ 关闭</button>
+  </div>
+  <div class="info-modal-body">
+    <div id="fftSummary" class="ol-status">点击「分析工具 → FFT 频谱分析」计算当前页曲线在可见窗口内的单边幅值谱</div>
+    <div id="fftPlot" style="width:100%;height:380px;"></div>
+  </div>
+</dialog>
+
+<!-- 未映射原始通道弹窗 -->
+<dialog class="info-dialog wide-dialog" id="unmappedModal" closedby="any">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title">🔍 未映射原始通道</h2>
+    <button type="button" class="btn tiny" data-close-dialog="unmappedModal">✕ 关闭</button>
+  </div>
+  <div class="info-modal-body">
+    <div class="dlg-inline-form">
+      <input type="search" id="unmFilter" class="ol-input" placeholder="搜索通道名（多词空格隔开，如 pit temp）…" style="flex:1">
+      <label class="chk" title="仅显示记录期内数值发生过变化的通道"><input type="checkbox" id="unmChangedOnly">仅看有变化</label>
+      <label class="chk" title="仅显示当前已勾选的通道"><input type="checkbox" id="unmSelectedOnly">仅看已选</label>
+      <span id="unmCount" class="ev-count">0 条</span>
+    </div>
+    <div class="ol-table-wrap unm-table-wrap">
+      <table class="ev-table unm-table" id="unmappedTable">
+        <thead>
+          <tr>
+            <th class="unm-chk-col"><input type="checkbox" id="unmSelectAll" title="全选/取消全选当前筛选结果"></th>
+            <th class="unm-sort" data-unmsort="name">原始通道名 <span class="ol-sort-ind"></span></th>
+            <th class="unm-sort" data-unmsort="min" style="width:105px">最小值 <span class="ol-sort-ind"></span></th>
+            <th class="unm-sort" data-unmsort="max" style="width:105px">最大值 <span class="ol-sort-ind"></span></th>
+            <th class="unm-sort" data-unmsort="changed" style="width:76px">状态 <span class="ol-sort-ind"></span></th>
+            <th style="width:68px;text-align:center">操作</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="unm-foot">
+      <div class="unm-foot-left">
+        <span id="unmSelInfo" class="unm-sel-info">已选 <b>0</b> 个通道</span>
+        <button type="button" class="btn tiny" id="btnUnmClearSel" disabled>清空已选</button>
+        <button type="button" class="btn tiny" id="btnUnmCopyNames" disabled title="复制已选通道名（每行一个，便于配置映射）">📋 复制通道名</button>
+        <label class="chk" title="批量或单条绘图后自动关闭弹窗"><input type="checkbox" id="unmCloseOnPlot" checked>绘图后关闭</label>
+      </div>
+      <div class="unm-foot-right">
+        <button type="button" class="btn tiny" id="btnUnmPlotNewPage" disabled>＋ 新建页绘制</button>
+        <button type="button" class="btn primary tiny" id="btnUnmPlotAppend" disabled>📈 叠画到当前页</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<!-- 多文件批量汇总看板弹窗 -->
+<dialog class="info-dialog wide-dialog" id="batchSummaryModal" closedby="any">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title">📋 多文件批量汇总看板</h2>
+    <button type="button" class="btn tiny" data-close-dialog="batchSummaryModal">✕ 关闭</button>
+  </div>
+  <div class="info-modal-body">
+    <div class="ol-table-wrap" style="max-height:420px">
+      <table class="ev-table" id="batchTable">
+        <thead><tr><th>文件名</th><th>格式</th><th>时长(s)</th><th>触发时刻</th><th>触发故障码</th><th>一致性异常</th><th>通讯状态</th><th>操作</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</dialog>
+
+<!-- 跨文件触发对齐叠加弹窗 -->
+<dialog class="info-dialog compact-dialog" id="crossCompareModal" closedby="any">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title">⧉ 跨文件触发对齐叠加</h2>
+    <button type="button" class="btn tiny" data-close-dialog="crossCompareModal">✕ 关闭</button>
+  </div>
+  <div class="info-modal-body dlg-form">
+    <div class="dlg-row"><label>对比文件</label><select id="ccFileSel" class="mini-select" style="flex:1"></select></div>
+    <div class="dlg-hint">将所选文件的同通道曲线以虚线叠加到当前图上，并默认按各自触发时刻（<code>t = triggerTime</code>）对齐。</div>
+    <label class="chk"><input type="checkbox" id="ccAlignTrigger" checked>按触发时刻对齐（相对当前文件触发点）</label>
+    <div class="dlg-acts">
+      <button type="button" class="btn tiny" id="btnCcClear">清除叠加</button>
+      <button type="button" class="btn primary tiny" id="btnCcApply">叠加当前页曲线</button>
+    </div>
+  </div>
+</dialog>
+
 <script src="/static/vendor/plotly.min.js"></script>
 <script src="/static/js/core.js"></script>
 <script src="/static/js/tree.js"></script>
 <script src="/static/js/plot.js"></script>
 <script src="/static/js/tabs.js"></script>
 <script src="/static/js/init.js"></script>
+<script src="/static/js/extras.js"></script>
 </body>
 </html>

@@ -545,7 +545,7 @@ function runComparePreset(preset) {
 }
 
 function closeAllPopovers(exceptId) {
-  ['displayMenu', 'compareMenu', 'tplMenu', 'fileMenu'].forEach((id) => {
+  ['displayMenu', 'compareMenu', 'tplMenu', 'fileMenu', 'exportMenu', 'toolsMenu'].forEach((id) => {
     if (id === exceptId) return;
     const el = $(id);
     if (el) el.hidden = true;
@@ -872,7 +872,7 @@ const BUILTIN_TEMPLATES = [
     multiY: false,
     subplots: [
       { curves: [1, 2, 3].map((a) => ({ axis: a, key: `gPitDrvCurrentInv[${a - 1}]` })) },
-      { curves: [1, 2, 3].map((a) => ({ axis: a, key: `gPitDcBusVolt[${a - 1}]` })) },
+      { curves: [1, 2, 3].map((a) => ({ axis: a, key: `gPitch${a}DCBusVoltage` })) },
     ],
   },
   {
@@ -885,6 +885,36 @@ const BUILTIN_TEMPLATES = [
         ...[1, 2, 3].map((a) => ({ axis: a, key: `gPitPosEnc1[${a - 1}]` })),
         ...[1, 2, 3].map((a) => ({ axis: a, key: `PitBladePosSetVal[${a - 1}]` })),
       ] },
+    ],
+  },
+  {
+    id: '__pos_err_dual__',
+    name: '三轴位置 + 跟随误差（双子图）',
+    builtin: true,
+    multiY: false,
+    subplots: [
+      { curves: [1, 2, 3].map((a) => ({ axis: a, key: `gPitPosEnc1[${a - 1}]` })) },
+      { curves: [1, 2, 3].map((a) => ({ axis: a, key: '__derived__:pos_err' })) },
+    ],
+  },
+  {
+    id: '__temp_batt__',
+    name: '三轴电机温度 + 备电电压（双子图）',
+    builtin: true,
+    multiY: false,
+    subplots: [
+      { curves: [1, 2, 3].map((a) => ({ axis: a, key: `gPitMotorTemp[${a - 1}]` })) },
+      { curves: [1, 2, 3].map((a) => ({ axis: a, key: `gPitAxisBattVolt[${a - 1}]` })) },
+    ],
+  },
+  {
+    id: '__batt_hum__',
+    name: '三轴备电容量 + 轴柜湿度（双子图）',
+    builtin: true,
+    multiY: false,
+    subplots: [
+      { curves: [1, 2, 3].map((a) => ({ axis: a, key: `gAxis${a}BattCap` })) },
+      { curves: [1, 2, 3].map((a) => ({ axis: a, key: `gAxis${a}Humidity` })) },
     ],
   },
 ];
@@ -911,6 +941,10 @@ function applyTemplate(tpl) {
   (tpl.subplots || []).forEach((sp) => {
     const cs = [];
     (sp.curves || []).forEach((c) => {
+      if (c.key && c.key.startsWith('__derived__:')) {
+        cs.push({ axis: c.axis, key: c.key, label: c.label || c.key, unit: c.unit || '', yAxis: c.yAxis });
+        return;
+      }
       const s = findSig(c.axis, c.key);
       if (s) cs.push({ axis: c.axis, key: s.key, label: s.label, unit: s.unit, yAxis: c.yAxis });
     });
@@ -959,6 +993,46 @@ function saveCurrentAsTemplate() {
   toast('已保存模板「' + tpl.name + '」');
 }
 
+function exportTemplatesJson() {
+  const list = loadSavedTemplates();
+  if (!list.length) { toast('暂无自定义模板可导出', true); return; }
+  const blob = new Blob([JSON.stringify(list, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'spot_templates.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast(`已导出 ${list.length} 个模板`);
+}
+
+function importTemplatesJson() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.json,application/json';
+  inp.addEventListener('change', async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    try {
+      const txt = await f.text();
+      const arr = JSON.parse(txt);
+      if (!Array.isArray(arr)) throw new Error('JSON 必须是模板数组');
+      const cur = loadSavedTemplates();
+      let added = 0;
+      arr.forEach((tpl) => {
+        if (tpl && tpl.name && Array.isArray(tpl.subplots)) {
+          cur.push(Object.assign({}, tpl, { id: 'u_' + Date.now() + '_' + added, builtin: false }));
+          added += 1;
+        }
+      });
+      saveUserTemplates(cur);
+      toast(`已导入 ${added} 个模板`);
+    } catch (e) {
+      toast('导入模板失败：' + e.message, true);
+    }
+  });
+  inp.click();
+}
+
 function renderTemplateMenu() {
   const menu = $('tplMenu');
   if (!menu) return;
@@ -969,6 +1043,22 @@ function renderTemplateMenu() {
   saveBtn.textContent = '＋ 保存当前页为常用模板';
   saveBtn.addEventListener('click', () => { menu.hidden = true; saveCurrentAsTemplate(); });
   menu.appendChild(saveBtn);
+
+  const ioRow = document.createElement('div');
+  ioRow.className = 'tpl-io-row';
+  const btnImp = document.createElement('button');
+  btnImp.type = 'button';
+  btnImp.className = 'btn tiny';
+  btnImp.textContent = '导入 JSON';
+  btnImp.addEventListener('click', (ev) => { ev.stopPropagation(); menu.hidden = true; importTemplatesJson(); });
+  const btnExp = document.createElement('button');
+  btnExp.type = 'button';
+  btnExp.className = 'btn tiny';
+  btnExp.textContent = '导出 JSON';
+  btnExp.addEventListener('click', (ev) => { ev.stopPropagation(); menu.hidden = true; exportTemplatesJson(); });
+  ioRow.appendChild(btnImp);
+  ioRow.appendChild(btnExp);
+  menu.appendChild(ioRow);
 
   const sep = document.createElement('div');
   sep.className = 'pop-sep';
