@@ -985,6 +985,22 @@ $('btnPng').addEventListener('click', exportPng);
   if (elTree) {
     elTree.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      const sigEl = e.target && e.target.closest ? e.target.closest('.sig-item') : null;
+      if (sigEl && sigEl.dataset && sigEl.dataset.key && typeof openBitParseModal === 'function') {
+        hideMenu();
+        const axNum = parseInt(sigEl.dataset.axis, 10);
+        const key = sigEl.dataset.key;
+        const varName = key.endsWith('_raw') ? key.slice(0, -4) : key;
+        const nmEl = sigEl.querySelector('.sig-name');
+        openBitParseModal({
+          axis: Number.isFinite(axNum) ? axNum : 0,
+          key,
+          varName,
+          displayLabel: nmEl ? nmEl.textContent.trim() : '',
+          fromUnmapped: false,
+        });
+        return;
+      }
       showMenu(e.clientX, e.clientY, buildTreeItems());
     });
   }

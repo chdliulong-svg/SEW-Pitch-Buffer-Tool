@@ -688,6 +688,31 @@
   </div>
 </dialog>
 
+<!-- 按位解析绘图弹窗（在已加载信号树与未映射原始通道上右键触发） -->
+<dialog class="info-dialog compact-dialog" id="bitParseModal" closedby="any" aria-labelledby="bitParseTitle">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title" id="bitParseTitle">🔢 按位解析绘图</h2>
+    <button type="button" class="btn tiny" data-close-dialog="bitParseModal">✕ 关闭</button>
+  </div>
+  <form class="info-modal-body dlg-form" id="bitParseForm">
+    <div class="bp-var-box">
+      <div class="bp-var-name" id="bpVarName">—</div>
+      <div class="bp-var-meta" id="bpVarMeta"></div>
+    </div>
+    <div class="dlg-row">
+      <label for="bpBitInput">bit 位</label>
+      <input type="text" id="bpBitInput" class="ol-input bp-bit-input" value="0" placeholder="如 7，或 0,2,7 / 0-3" autocomplete="off" required>
+    </div>
+    <div class="dlg-hint">从 <code>0</code> 开始（支持 <code>0~63</code>；可用逗号或短横线一次解析多位，如 <code>0,1,7</code>、<code>0-3</code>）。</div>
+    <div class="bp-preview" id="bpNamePreview">绘图名称：—</div>
+    <div class="bp-error" id="bpError" hidden></div>
+    <div class="dlg-acts">
+      <button type="button" class="btn tiny" id="btnBpNewPage">＋ 新建页绘制</button>
+      <button type="submit" class="btn primary tiny" id="btnBpPlot">📈 解析并绘图</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="/static/vendor/plotly.min.js"></script>
 <script src="/static/js/core.js"></script>
 <script src="/static/js/tree.js"></script>
