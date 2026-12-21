@@ -476,8 +476,9 @@
         <colgroup id="olColGroup">
           <col data-col="occurTime" style="width:132px">
           <col data-col="platform" style="width:84px">
-          <col data-col="faultName" style="width:280px">
-          <col data-col="farm" style="width:410px">
+          <col data-col="faultName" style="width:260px">
+          <col data-col="farm" style="width:348px">
+          <col data-col="turbineNo" style="width:82px">
           <col data-col="filename" style="width:270px">
           <col data-col="actions" style="width:86px">
         </colgroup>
@@ -487,6 +488,7 @@
             <th class="ol-sort" data-sort="platform">机型 <span class="ol-sort-ind"></span></th>
             <th class="ol-sort" data-sort="faultName">故障名称 <span class="ol-sort-ind"></span></th>
             <th class="ol-sort" data-sort="farm">风场 <span class="ol-sort-ind"></span></th>
+            <th class="ol-sort" data-sort="turbineNo" style="text-align:center;">风机号 <span class="ol-sort-ind"></span></th>
             <th class="ol-sort" data-sort="filename">Buffer 名称 <span class="ol-sort-ind"></span></th>
             <th style="text-align:center;">操作</th>
           </tr>
@@ -505,12 +507,13 @@
                 <input type="search" id="olColFarmTxt" class="ol-col-ctl ol-col-sub" placeholder="关键字" title="按风场号/名称过滤">
               </div>
             </th>
+            <th><input type="search" id="olColTurbine" class="ol-col-ctl" placeholder="如 b1…" title="按风机号/机位号筛选（多词空格隔开）"></th>
             <th><input type="search" id="olColFilename" class="ol-col-ctl" placeholder="文件名 / 机组关键字（空格分隔）…" title="按 Buffer 文件名或机组号过滤（多词空格隔开）"></th>
             <th style="text-align:center;"><button type="button" class="btn tiny ol-col-reset" id="btnOlResetFilters" title="清空各列筛选条件" disabled>清空筛选</button></th>
           </tr>
         </thead>
         <tbody>
-          <tr><td colspan="6" class="ol-empty-cell">点击上方「查询」获取在线变桨 Buffer 列表</td></tr>
+          <tr><td colspan="7" class="ol-empty-cell">点击上方「查询」获取在线变桨 Buffer 列表</td></tr>
         </tbody>
       </table>
     </div>

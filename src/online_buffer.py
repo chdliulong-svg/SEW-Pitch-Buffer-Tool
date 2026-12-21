@@ -29,7 +29,9 @@ DEFAULT_FTP_ROOT = '/D2X_temp/buffer'
 
 _COMMON_PLATFORMS = ('X1', 'X2', 'X3', 'X4', 'S1')
 _SUPPORTED_EXTS = ('.sec', '.csv')
-_TS_RE = re.compile(r'_([A-Za-z0-9-]+?)_(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})(?:_|\.|$)')
+_TS_RE = re.compile(r'(?:^|_)([A-Za-z0-9-]+?)_(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})(?:_|\.|$)')
+_TURBINE_NO_RE = re.compile(r'^F\d+[-_]?([A-Za-z]+\d+[A-Za-z0-9-]*)$', re.IGNORECASE)
+_FNAME_TURBINE_RE = re.compile(r'(?:^|_)F\d+[-_]?([A-Za-z]+\d+[A-Za-z0-9-]*)(?:_|\.|$)', re.IGNORECASE)
 _TIMES_RE = re.compile(r'^次数_(\d+)_(.*)$')
 
 
@@ -179,6 +181,19 @@ def _parse_times_fault(times_fault):
     return None, times_fault.strip()
 
 
+def _extract_turbine_no(filename, raw_turbine=''):
+    """从 Buffer 文件名或机组标识中提取机位/风机号，例如 F500b1_2026_11_14_19_44_Vib1_T.sec -> b1。"""
+    cand = str(raw_turbine or '').strip()
+    if cand:
+        m = _TURBINE_NO_RE.match(cand)
+        if m:
+            return m.group(1)
+    m_fn = _FNAME_TURBINE_RE.search(str(filename or '').strip())
+    if m_fn:
+        return m_fn.group(1)
+    return cand
+
+
 def _parse_filename_meta(filename):
     ext = os.path.splitext(filename)[1].lower()
     supported = ext in _SUPPORTED_EXTS
@@ -188,11 +203,13 @@ def _parse_filename_meta(filename):
     if m:
         turbine = m.group(1)
         occur_time = '%s-%s-%s %s:%s' % (m.group(2), m.group(3), m.group(4), m.group(5), m.group(6))
+    turbine_no = _extract_turbine_no(filename, turbine)
     return {
         'ext': ext,
         'supported': supported,
         'occurTime': occur_time,
         'turbine': turbine,
+        'turbineNo': turbine_no,
     }
 
 
@@ -312,6 +329,7 @@ def query_pitch_buffers(
                             'supported': fmeta['supported'],
                             'occurTime': fmeta['occurTime'],
                             'turbine': fmeta['turbine'],
+                            'turbineNo': fmeta['turbineNo'],
                             'ftpPath': ftp_path,
                         })
 
