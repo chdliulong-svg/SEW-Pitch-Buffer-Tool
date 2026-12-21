@@ -508,14 +508,268 @@ if ($('btnOpenFft')) {
   });
 }
 
-// ---------- 未映射原始通道浏览器（支持多选 / Shift连选 / 排序 / 跨搜索保留勾选） ----------
+// ---------- 未映射原始通道浏览器（显示全部 / 序号 / 悬浮缩略图与统计 / 多选 / Shift连选 / 排序） ----------
 let _unmappedCache = [];
 let _unmappedLoadedSid = null;
 const _unmSelected = new Set();
+const _unmPreviewCache = new Map();
 let _unmSortKey = 'changed';
 let _unmSortAsc = false;
 let _unmLastClickIdx = -1;
 let _unmVisibleList = [];
+let _unmHoverTimer = null;
+let _unmHoverToken = 0;
+let _unmHoveredKey = null;
+
+function _fmtUnmNum(v, digits) {
+  if (v === null || v === undefined || !isFinite(v)) return '—';
+  const a = Math.abs(v);
+  if (a > 0 && (a >= 1e6 || a < 1e-3)) return v.toExponential(2);
+  return fmt(v, digits);
+}
+
+function _hideUnmPreview() {
+  if (_unmHoverTimer) {
+    clearTimeout(_unmHoverTimer);
+    _unmHoverTimer = null;
+  }
+  _unmHoverToken += 1;
+  _unmHoveredKey = null;
+  const pop = $('unmPreviewPop');
+  if (pop) pop.hidden = true;
+}
+
+function _positionUnmPreview(tr, clientX, clientY) {
+  const pop = $('unmPreviewPop');
+  if (!pop || pop.hidden) return;
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 800;
+  const pw = pop.offsetWidth || 380;
+  const ph = pop.offsetHeight || 260;
+  const rect = tr && tr.getBoundingClientRect ? tr.getBoundingClientRect() : null;
+  const anchorX = (typeof clientX === 'number' && clientX > 0) ? clientX : (rect ? rect.left + 260 : 400);
+  const rowTop = rect ? rect.top : (clientY || 200);
+  const rowBot = rect ? rect.bottom : (rowTop + 28);
+
+  // 优先放在光标右侧；放不下则放左侧
+  let left = anchorX + 20;
+  if (left + pw > vw - 12) {
+    left = Math.max(12, anchorX - pw - 20);
+  }
+  // 垂直方向优先贴着当前行下方；放不下则翻到上方并夹紧在视口内
+  let top = rowBot + 6;
+  if (top + ph > vh - 12) {
+    top = rowTop - ph - 6;
+  }
+  if (top < 12) top = Math.max(12, Math.min(vh - ph - 12, (rowTop + rowBot - ph) / 2));
+
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+}
+
+function _buildSparklineSvg(pv) {
+  const W = 352;
+  const H = 122;
+  const padL = 46;
+  const padR = 10;
+  const padT = 10;
+  const padB = 22;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const st = (pv && pv.stats) || {};
+  const ts = (pv && Array.isArray(pv.t)) ? pv.t : [];
+  const ys = (pv && Array.isArray(pv.y)) ? pv.y : [];
+  const isLight = (S.theme || 'light') === 'light';
+  const gridCol = isLight ? 'rgba(100,116,139,0.22)' : 'rgba(148,163,184,0.2)';
+  const txtCol = isLight ? '#64748b' : '#94a3b8';
+  const strokeCol = isLight ? '#2563eb' : '#58a6ff';
+  const fillCol = isLight ? 'rgba(37,99,235,0.12)' : 'rgba(88,166,255,0.16)';
+  const trigCol = isLight ? '#d97706' : '#fbbf24';
+  const zeroCol = isLight ? 'rgba(15,23,42,0.25)' : 'rgba(226,232,240,0.25)';
+
+  if (!st.nValid || !ts.length || !ys.length) {
+    return `<svg viewBox="0 0 ${W} ${H}" class="unm-pv-svg" role="img" aria-label="无有效数据">`
+      + `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" rx="3" fill="none" stroke="${gridCol}"/>`
+      + `<text x="${padL + plotW / 2}" y="${padT + plotH / 2 + 4}" text-anchor="middle" font-size="11" fill="${txtCol}">无有效数值（全为空/占位行）</text>`
+      + `</svg>`;
+  }
+
+  const tMin = (typeof pv.tMin === 'number' && isFinite(pv.tMin)) ? pv.tMin : 0;
+  const tMax = (typeof pv.tMax === 'number' && isFinite(pv.tMax) && pv.tMax > tMin) ? pv.tMax : (tMin + 1);
+  let yMin = st.min;
+  let yMax = st.max;
+  if (st.isBit) {
+    yMin = -0.1;
+    yMax = 1.1;
+  } else if (Math.abs(yMax - yMin) < 1e-12) {
+    const pad = Math.max(Math.abs(yMin) * 0.1, 0.5);
+    yMin -= pad;
+    yMax += pad;
+  } else {
+    const pad = (yMax - yMin) * 0.08;
+    yMin -= pad;
+    yMax += pad;
+  }
+  const toX = (t) => padL + ((t - tMin) / Math.max(tMax - tMin, 1e-9)) * plotW;
+  const toY = (y) => padT + (1 - (y - yMin) / Math.max(yMax - yMin, 1e-9)) * plotH;
+
+  const isStep = !!st.isBit;
+  const segs = [];
+  let curSeg = [];
+  for (let i = 0; i < ts.length; i++) {
+    const tx = ts[i];
+    const vy = ys[i];
+    if (tx === null || vy === null || !isFinite(tx) || !isFinite(vy)) {
+      if (curSeg.length) { segs.push(curSeg); curSeg = []; }
+      continue;
+    }
+    curSeg.push([toX(tx), toY(vy)]);
+  }
+  if (curSeg.length) segs.push(curSeg);
+
+  const lineParts = [];
+  const areaParts = [];
+  const baseY = toY(st.isBit ? 0 : (yMin <= 0 && yMax >= 0 ? 0 : yMin));
+
+  segs.forEach((pts) => {
+    if (!pts.length) return;
+    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) {
+      if (isStep) {
+        d += `H${pts[i][0].toFixed(1)}V${pts[i][1].toFixed(1)}`;
+      } else {
+        d += `L${pts[i][0].toFixed(1)},${pts[i][1].toFixed(1)}`;
+      }
+    }
+    lineParts.push(d);
+    if (pts.length >= 2) {
+      areaParts.push(`${d}L${pts[pts.length - 1][0].toFixed(1)},${baseY.toFixed(1)}L${pts[0][0].toFixed(1)},${baseY.toFixed(1)}Z`);
+    }
+  });
+
+  const midY = (st.isBit ? 0.5 : (yMin + yMax) / 2);
+  let trigSvg = '';
+  if (typeof pv.trigT === 'number' && isFinite(pv.trigT) && pv.trigT >= tMin && pv.trigT <= tMax) {
+    const tx = toX(pv.trigT);
+    trigSvg += `<line x1="${tx.toFixed(1)}" y1="${padT}" x2="${tx.toFixed(1)}" y2="${padT + plotH}" stroke="${trigCol}" stroke-width="1.1" stroke-dasharray="3,2"/>`;
+    if (typeof st.trigVal === 'number' && isFinite(st.trigVal)) {
+      const ty = toY(st.trigVal);
+      trigSvg += `<circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="2.8" fill="${trigCol}" stroke="${isLight ? '#fff' : '#0f172a'}" stroke-width="1"/>`;
+    }
+  }
+
+  let zeroLine = '';
+  if (!st.isBit && yMin < 0 && yMax > 0) {
+    const zy = toY(0);
+    zeroLine = `<line x1="${padL}" y1="${zy.toFixed(1)}" x2="${padL + plotW}" y2="${zy.toFixed(1)}" stroke="${zeroCol}" stroke-width="0.9" stroke-dasharray="2,2"/>`;
+  }
+
+  const yTopLbl = st.isBit ? '1' : _fmtUnmNum(st.max, 2);
+  const yBotLbl = st.isBit ? '0' : _fmtUnmNum(st.min, 2);
+  const tMid = (tMin + tMax) / 2;
+
+  return `<svg viewBox="0 0 ${W} ${H}" class="unm-pv-svg" role="img" aria-label="缩略波形">`
+    + `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" rx="2" fill="none" stroke="${gridCol}"/>`
+    + `<line x1="${padL}" y1="${toY(midY).toFixed(1)}" x2="${padL + plotW}" y2="${toY(midY).toFixed(1)}" stroke="${gridCol}" stroke-width="0.6"/>`
+    + zeroLine
+    + areaParts.map((d) => `<path d="${d}" fill="${fillCol}"/>`).join('')
+    + lineParts.map((d) => `<path d="${d}" fill="none" stroke="${strokeCol}" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round"/>`).join('')
+    + trigSvg
+    + `<text x="${padL - 5}" y="${toY(st.isBit ? 1 : st.max).toFixed(1)}" dy="3.5" text-anchor="end" font-size="9.5" fill="${txtCol}">${esc(yTopLbl)}</text>`
+    + `<text x="${padL - 5}" y="${toY(st.isBit ? 0 : st.min).toFixed(1)}" dy="3" text-anchor="end" font-size="9.5" fill="${txtCol}">${esc(yBotLbl)}</text>`
+    + `<text x="${padL}" y="${H - 6}" text-anchor="start" font-size="9.5" fill="${txtCol}">${tMin.toFixed(1)}s</text>`
+    + `<text x="${padL + plotW / 2}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="${txtCol}">${tMid.toFixed(1)}s</text>`
+    + `<text x="${padL + plotW}" y="${H - 6}" text-anchor="end" font-size="9.5" fill="${txtCol}">${tMax.toFixed(1)}s</text>`
+    + `</svg>`;
+}
+
+function _renderUnmPreviewContent(item, pv, errMsg) {
+  const pop = $('unmPreviewPop');
+  if (!pop) return;
+  const st = (pv && pv.stats) || null;
+  const isPlotted = (S.plottedKeys || new Set()).has('0|' + item.key);
+  const badges = [];
+  if (st && st.isBit) badges.push('<span class="unm-pv-badge bit">0/1 位</span>');
+  if (st ? st.changed : item.changed) badges.push('<span class="unm-pv-badge chg">有变化</span>');
+  else badges.push('<span class="unm-pv-badge flat">恒定</span>');
+  if (isPlotted) badges.push('<span class="unm-pv-badge plotted">已绘</span>');
+  if (st && st.uniqueCount > 0 && st.uniqueCount <= 16 && !st.isBit) {
+    badges.push(`<span class="unm-pv-badge uniq">${st.uniqueCount} 种取值</span>`);
+  }
+
+  let bodyHtml = '';
+  if (errMsg) {
+    bodyHtml = `<div class="unm-pv-loading">预览加载失败：${esc(errMsg)}</div>`;
+  } else if (!pv) {
+    bodyHtml = `<div class="unm-pv-loading">正在加载缩略波形与统计…</div>`
+      + `<div class="unm-pv-stats">`
+      + `<div class="unm-pv-stat"><span>最小值</span><b>${_fmtUnmNum(item.min, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>最大值</span><b>${_fmtUnmNum(item.max, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>均值</span><b>${_fmtUnmNum(item.mean, 3)}</b></div>`
+      + `</div>`;
+  } else {
+    bodyHtml = `<div class="unm-pv-chart">${_buildSparklineSvg(pv)}</div>`
+      + `<div class="unm-pv-stats">`
+      + `<div class="unm-pv-stat"><span>最小值</span><b>${_fmtUnmNum(st.min, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>最大值</span><b>${_fmtUnmNum(st.max, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>峰峰值 Δ</span><b>${_fmtUnmNum(st.ptp, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>均值</span><b>${_fmtUnmNum(st.mean, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>标准差</span><b>${_fmtUnmNum(st.std, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>RMS</span><b>${_fmtUnmNum(st.rms, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>中位数</span><b>${_fmtUnmNum(st.median, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>触发值</span><b>${_fmtUnmNum(st.trigVal, 3)}</b></div>`
+      + `<div class="unm-pv-stat"><span>有效点数</span><b>${st.nValid}/${st.nTotal}</b></div>`
+      + `</div>`
+      + `<div class="unm-pv-foot">首值 ${_fmtUnmNum(st.first, 3)} → 末值 ${_fmtUnmNum(st.last, 3)}${st.isBit ? ` · 置位 ${st.nonzeroCount} 点` : ''}${(typeof pv.trigT === 'number') ? ` · 黄线=触发(${pv.trigT.toFixed(2)}s)` : ''}</div>`;
+  }
+
+  pop.innerHTML = `<div class="unm-pv-head">`
+    + `<div class="unm-pv-name">${esc(item.name)}</div>`
+    + `<div class="unm-pv-badges">${badges.join('')}</div>`
+    + `</div>`
+    + bodyHtml;
+}
+
+function _scheduleUnmPreview(tr, item, clientX, clientY) {
+  if (!item || !S.sessionId) return;
+  const pop = $('unmPreviewPop');
+  if (!pop) return;
+  const cacheKey = S.sessionId + '|' + item.name;
+  if (_unmHoveredKey === cacheKey) {
+    if (!pop.hidden) _positionUnmPreview(tr, clientX, clientY);
+    return;
+  }
+  if (_unmHoverTimer) {
+    clearTimeout(_unmHoverTimer);
+    _unmHoverTimer = null;
+  }
+  const token = ++_unmHoverToken;
+  _unmHoveredKey = cacheKey;
+
+  const delay = _unmPreviewCache.has(cacheKey) ? 30 : 90;
+  _unmHoverTimer = setTimeout(async () => {
+    _unmHoverTimer = null;
+    if (token !== _unmHoverToken) return;
+    const cached = _unmPreviewCache.get(cacheKey);
+    _renderUnmPreviewContent(item, cached || null, null);
+    pop.hidden = false;
+    _positionUnmPreview(tr, clientX, clientY);
+    if (cached) return;
+
+    try {
+      const url = `/api/unmapped/${encodeURIComponent(S.sessionId)}/preview?name=${encodeURIComponent(item.name)}&points=200`;
+      const pv = await apiWithTimeout(url, {}, 15000);
+      _unmPreviewCache.set(cacheKey, pv);
+      if (token !== _unmHoverToken) return;
+      _renderUnmPreviewContent(item, pv, null);
+      _positionUnmPreview(tr, clientX, clientY);
+    } catch (err) {
+      if (token !== _unmHoverToken) return;
+      _renderUnmPreviewContent(item, null, err.message || '请求失败');
+      _positionUnmPreview(tr, clientX, clientY);
+    }
+  }, delay);
+}
 
 function _unmFilteredSorted() {
   const kw = ($('unmFilter') && $('unmFilter').value || '').trim().toLowerCase();
@@ -565,6 +819,7 @@ function _updateUnmSelFooter(visibleSlice) {
 
 function _plotUnmappedCurves(items, newPage) {
   if (!items || !items.length) return;
+  _hideUnmPreview();
   if (items.length > 64) {
     toast(`单次最多绘制 64 条曲线，已截取前 64 条（当前选了 ${items.length} 条）`, true);
     items = items.slice(0, 64);
@@ -604,73 +859,129 @@ function _plotUnmappedCurves(items, newPage) {
 function renderUnmappedTable() {
   const tb = $('unmappedTable') && $('unmappedTable').querySelector('tbody');
   if (!tb) return;
+  _hideUnmPreview();
   const list = _unmFilteredSorted();
-  const limit = 300;
-  _unmVisibleList = list.slice(0, limit);
+  _unmVisibleList = list;
   if ($('unmCount')) {
-    $('unmCount').textContent = list.length > limit
-      ? `显示前 ${limit} / 共 ${list.length} 条（总 ${_unmappedCache.length}）`
-      : `${list.length} / ${_unmappedCache.length} 条`;
+    $('unmCount').textContent = list.length === _unmappedCache.length
+      ? `共 ${_unmappedCache.length} 条`
+      : `匹配 ${list.length} / 共 ${_unmappedCache.length} 条`;
   }
   const plotted = S.plottedKeys || new Set();
   if (!_unmVisibleList.length) {
-    tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:18px">当前筛选条件下无匹配通道</td></tr>';
+    tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-dim);padding:18px">当前筛选条件下无匹配通道</td></tr>';
     _updateUnmSelFooter([]);
     return;
   }
-  tb.replaceChildren(..._unmVisibleList.map((c, idx) => {
+  const frag = document.createDocumentFragment();
+  for (let idx = 0; idx < _unmVisibleList.length; idx++) {
+    const c = _unmVisibleList[idx];
     const tr = document.createElement('tr');
     const isSel = _unmSelected.has(c.key);
     const isPlotted = plotted.has('0|' + c.key);
     tr.className = 'unm-row' + (isSel ? ' selected' : '');
+    tr.dataset.unmIdx = String(idx);
     tr.innerHTML = `<td class="unm-chk-col"><input type="checkbox" class="unm-row-chk"${isSel ? ' checked' : ''}></td>`
+      + `<td class="unm-idx-col">${idx + 1}</td>`
       + `<td class="ol-mono">${esc(c.name)}${isPlotted ? ' <span class="unm-plotted-tag">已绘</span>' : ''}</td>`
       + `<td class="ol-mono">${c.min !== null ? fmt(c.min, 3) : '—'}</td>`
       + `<td class="ol-mono">${c.max !== null ? fmt(c.max, 3) : '—'}</td>`
       + `<td><span class="unm-chg ${c.changed ? 'yes' : 'no'}">${c.changed ? '有变化' : '恒定'}</span></td>`
       + `<td style="text-align:center"><button type="button" class="btn tiny primary unm-single-btn" title="立即叠画此通道">绘图</button></td>`;
-
-    const chk = tr.querySelector('.unm-row-chk');
-    const toggleAt = (checked, isShift) => {
-      if (isShift && _unmLastClickIdx >= 0 && _unmLastClickIdx !== idx) {
-        const lo = Math.min(_unmLastClickIdx, idx);
-        const hi = Math.max(_unmLastClickIdx, idx);
-        for (let i = lo; i <= hi; i++) {
-          const item = _unmVisibleList[i];
-          if (checked) _unmSelected.add(item.key);
-          else _unmSelected.delete(item.key);
-        }
-        renderUnmappedTable();
-      } else {
-        if (checked) _unmSelected.add(c.key);
-        else _unmSelected.delete(c.key);
-        tr.classList.toggle('selected', checked);
-        if (chk) chk.checked = checked;
-        _updateUnmSelFooter();
-      }
-      _unmLastClickIdx = idx;
-    };
-
-    chk.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      toggleAt(chk.checked, ev.shiftKey);
-    });
-    tr.addEventListener('click', (ev) => {
-      if (ev.target && ev.target.closest && ev.target.closest('button, input')) return;
-      toggleAt(!_unmSelected.has(c.key), ev.shiftKey);
-    });
-    tr.addEventListener('dblclick', (ev) => {
-      if (ev.target && ev.target.closest && ev.target.closest('input')) return;
-      _plotUnmappedCurves([c], false);
-    });
-    tr.querySelector('.unm-single-btn').addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      _plotUnmappedCurves([c], false);
-    });
-    return tr;
-  }));
+    frag.appendChild(tr);
+  }
+  tb.replaceChildren(frag);
   _updateUnmSelFooter(_unmVisibleList);
 }
+
+(function bindUnmappedTableDelegation() {
+  const tb = $('unmappedTable') && $('unmappedTable').querySelector('tbody');
+  if (!tb) return;
+
+  const toggleAt = (idx, checked, isShift, tr) => {
+    const c = _unmVisibleList[idx];
+    if (!c) return;
+    if (isShift && _unmLastClickIdx >= 0 && _unmLastClickIdx !== idx) {
+      const lo = Math.min(_unmLastClickIdx, idx);
+      const hi = Math.max(_unmLastClickIdx, idx);
+      for (let i = lo; i <= hi; i++) {
+        const item = _unmVisibleList[i];
+        if (!item) continue;
+        if (checked) _unmSelected.add(item.key);
+        else _unmSelected.delete(item.key);
+        const rowEl = tb.children[i];
+        if (rowEl) {
+          rowEl.classList.toggle('selected', checked);
+          const rc = rowEl.querySelector('.unm-row-chk');
+          if (rc) rc.checked = checked;
+        }
+      }
+      _updateUnmSelFooter();
+    } else {
+      if (checked) _unmSelected.add(c.key);
+      else _unmSelected.delete(c.key);
+      const rowEl = tr || tb.children[idx];
+      if (rowEl) {
+        rowEl.classList.toggle('selected', checked);
+        const rc = rowEl.querySelector('.unm-row-chk');
+        if (rc) rc.checked = checked;
+      }
+      _updateUnmSelFooter();
+    }
+    _unmLastClickIdx = idx;
+  };
+
+  tb.addEventListener('click', (ev) => {
+    const tr = ev.target && ev.target.closest ? ev.target.closest('tr[data-unm-idx]') : null;
+    if (!tr) return;
+    const idx = parseInt(tr.dataset.unmIdx, 10);
+    const c = _unmVisibleList[idx];
+    if (!c) return;
+    if (ev.target.closest('.unm-single-btn')) {
+      ev.stopPropagation();
+      _plotUnmappedCurves([c], false);
+      return;
+    }
+    const chk = ev.target.closest('.unm-row-chk');
+    if (chk) {
+      ev.stopPropagation();
+      toggleAt(idx, chk.checked, ev.shiftKey, tr);
+      return;
+    }
+    toggleAt(idx, !_unmSelected.has(c.key), ev.shiftKey, tr);
+  });
+
+  tb.addEventListener('dblclick', (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest('input')) return;
+    const tr = ev.target && ev.target.closest ? ev.target.closest('tr[data-unm-idx]') : null;
+    if (!tr) return;
+    const idx = parseInt(tr.dataset.unmIdx, 10);
+    const c = _unmVisibleList[idx];
+    if (c) _plotUnmappedCurves([c], false);
+  });
+
+  tb.addEventListener('mouseover', (ev) => {
+    const tr = ev.target && ev.target.closest ? ev.target.closest('tr[data-unm-idx]') : null;
+    if (!tr) return;
+    const idx = parseInt(tr.dataset.unmIdx, 10);
+    const c = _unmVisibleList[idx];
+    if (c) _scheduleUnmPreview(tr, c, ev.clientX, ev.clientY);
+  });
+
+  tb.addEventListener('mousemove', (ev) => {
+    const pop = $('unmPreviewPop');
+    if (!pop || pop.hidden) return;
+    const tr = ev.target && ev.target.closest ? ev.target.closest('tr[data-unm-idx]') : null;
+    if (tr) _positionUnmPreview(tr, ev.clientX, ev.clientY);
+  });
+
+  tb.addEventListener('mouseleave', _hideUnmPreview);
+
+  const wrap = $('unmTableWrap');
+  if (wrap) wrap.addEventListener('scroll', _hideUnmPreview, { passive: true });
+  const dlg = $('unmappedModal');
+  if (dlg) dlg.addEventListener('close', _hideUnmPreview);
+})();
 
 if ($('unmFilter')) {
   $('unmFilter').addEventListener('input', () => { _unmLastClickIdx = -1; renderUnmappedTable(); });
@@ -750,9 +1061,10 @@ if ($('btnOpenUnmapped')) {
     openDialogById('unmappedModal');
     if (_unmappedLoadedSid !== S.sessionId) {
       _unmSelected.clear();
+      _unmPreviewCache.clear();
       _unmLastClickIdx = -1;
       const tb = $('unmappedTable') && $('unmappedTable').querySelector('tbody');
-      if (tb) tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-dim);padding:18px">正在扫描未映射原始通道…</td></tr>';
+      if (tb) tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-dim);padding:18px">正在扫描全部未映射原始通道…</td></tr>';
       try {
         const r = await apiWithTimeout('/api/unmapped/' + S.sessionId, {}, 30000);
         _unmappedCache = r.channels || [];

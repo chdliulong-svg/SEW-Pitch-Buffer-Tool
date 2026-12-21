@@ -2018,6 +2018,8 @@ def list_unmapped_channels(sid: str):
 
     ph_rows = [int(i) for i in ((res.meta or {}).get('placeholder_rows') or ())]
     skip_time = {'Year', 'Month', 'Day', 'Hour', 'Minute', 'Second', 'Millisecond', 'Timestamp'}
+    n_t = len(res.t) if res.t is not None else 0
+    valid_mask_cache = {}
     unmapped = []
     for name, arr in raw_cache.items():
         if name in skip_time or name in mapped:
@@ -2025,29 +2027,158 @@ def list_unmapped_channels(sid: str):
         if getattr(arr, 'dtype', None) is None or arr.dtype.kind not in 'fiu':
             continue
         try:
+            n_arr = len(arr)
             if ph_rows:
-                valid_mask = np.ones(len(arr), dtype=bool)
-                for r_idx in ph_rows:
-                    if 0 <= r_idx < len(valid_mask):
-                        valid_mask[r_idx] = False
-                fin = arr[valid_mask]
-                fin = fin[np.isfinite(fin)]
+                vm = valid_mask_cache.get(n_arr)
+                if vm is None:
+                    vm = np.ones(n_arr, dtype=bool)
+                    for r_idx in ph_rows:
+                        if 0 <= r_idx < n_arr:
+                            vm[r_idx] = False
+                    valid_mask_cache[n_arr] = vm
+                fin = arr[vm]
             else:
-                fin = arr[np.isfinite(arr)]
-            changed = bool(fin.size > 0 and float(fin.max() - fin.min()) > 1e-12)
-            v_min = float(fin.min()) if fin.size else None
-            v_max = float(fin.max()) if fin.size else None
+                fin = arr
+            fin = np.asarray(fin, dtype=np.float64)
+            fin = fin[np.isfinite(fin)]
+            if fin.size:
+                v_min = float(fin.min())
+                v_max = float(fin.max())
+                changed = bool((v_max - v_min) > 1e-12)
+                v_mean = float(fin.mean())
+            else:
+                v_min = v_max = v_mean = None
+                changed = False
         except Exception:
-            changed, v_min, v_max = False, None, None
+            changed, v_min, v_max, v_mean = False, None, None, None
         unmapped.append({
             'name': name,
             'key': '__raw__:' + name,
             'changed': changed,
             'min': v_min,
             'max': v_max,
+            'mean': v_mean,
+            'nTotal': n_t,
         })
     unmapped.sort(key=lambda x: (not x['changed'], x['name'].lower()))
     return {'total': len(unmapped), 'channels': unmapped}
+
+
+@app.get('/api/unmapped/{sid}/preview')
+def preview_unmapped_channel(sid: str, name: str, points: int = 200):
+    """返回指定未映射原始通道的缩略绘图数据（保留峰谷）与主要统计信息"""
+    s = _get_session(sid)
+    res = s['result']
+    raw_cache = s.get('_raw_columns')
+    if raw_cache is None:
+        p = s.get('path')
+        if not p or not os.path.isfile(p):
+            raise HTTPException(404, '原始文件已不可用')
+        cols, _meta = read_raw_table(p)
+        raw_cache = cols
+        s['_raw_columns'] = raw_cache
+
+    arr = raw_cache.get(name)
+    if arr is None:
+        raise HTTPException(404, '原始通道不存在: %s' % name)
+    if getattr(arr, 'dtype', None) is None or arr.dtype.kind not in 'fiu':
+        raise HTTPException(400, '该通道不是数值类型')
+
+    arr_f = np.asarray(arr, dtype=np.float64).copy()
+    ph_rows = (res.meta or {}).get('placeholder_rows') or ()
+    for r_idx in ph_rows:
+        ri = int(r_idx)
+        if 0 <= ri < arr_f.size:
+            arr_f[ri] = np.nan
+
+    t_all = np.asarray(res.t, dtype=np.float64) if res.t is not None else np.arange(arr_f.size, dtype=np.float64)
+    n_min = min(len(t_all), len(arr_f))
+    if n_min <= 0:
+        raise HTTPException(400, '通道无数据')
+    t_all = t_all[:n_min]
+    arr_f = arr_f[:n_min]
+
+    fin_mask = np.isfinite(arr_f)
+    fin = arr_f[fin_mask]
+
+    ti = resolve_trigger_index(res.meta, n_min)
+    trig_t = float(t_all[ti]) if (ti is not None and 0 <= ti < n_min and math.isfinite(float(t_all[ti]))) else None
+    trig_val = float(arr_f[ti]) if (ti is not None and 0 <= ti < n_min and math.isfinite(float(arr_f[ti]))) else None
+
+    if fin.size:
+        v_min = float(fin.min())
+        v_max = float(fin.max())
+        v_mean = float(fin.mean())
+        v_std = float(fin.std())
+        v_rms = float(np.sqrt(np.mean(fin * fin)))
+        v_med = float(np.median(fin))
+        v_first = float(fin[0])
+        v_last = float(fin[-1])
+        changed = bool((v_max - v_min) > 1e-12)
+        is_bit = bool(v_min >= 0.0 and v_max <= 1.0 and np.all((fin == 0.0) | (fin == 1.0)))
+        uniq = np.unique(fin)
+        unique_count = int(uniq.size)
+        nonzero_count = int(np.count_nonzero(fin))
+        stats = {
+            'nTotal': int(n_min),
+            'nValid': int(fin.size),
+            'min': v_min,
+            'max': v_max,
+            'ptp': v_max - v_min,
+            'mean': v_mean,
+            'std': v_std,
+            'rms': v_rms,
+            'median': v_med,
+            'first': v_first,
+            'last': v_last,
+            'trigVal': trig_val,
+            'changed': changed,
+            'isBit': is_bit,
+            'uniqueCount': unique_count,
+            'nonzeroCount': nonzero_count,
+        }
+    else:
+        stats = {
+            'nTotal': int(n_min),
+            'nValid': 0,
+            'min': None,
+            'max': None,
+            'ptp': None,
+            'mean': None,
+            'std': None,
+            'rms': None,
+            'median': None,
+            'first': None,
+            'last': None,
+            'trigVal': None,
+            'changed': False,
+            'isBit': False,
+            'uniqueCount': 0,
+            'nonzeroCount': 0,
+        }
+
+    maxp = max(60, min(int(points or 200), 400))
+    sel = np.arange(n_min)
+    idx_sel = _downsample_indices(sel, [arr_f], maxp) if n_min > maxp else sel
+    if len(idx_sel) > maxp:
+        keep = np.unique(np.linspace(0, len(idx_sel) - 1, maxp).astype(int))
+        idx_sel = idx_sel[keep]
+
+    t_sel = [float(x) if math.isfinite(float(x)) else None for x in t_all[idx_sel]]
+    y_sel = [float(x) if math.isfinite(float(x)) else None for x in arr_f[idx_sel]]
+    t_fin = t_all[np.isfinite(t_all)]
+    t_min = float(t_fin[0]) if t_fin.size else 0.0
+    t_max = float(t_fin[-1]) if t_fin.size else 0.0
+
+    return JSONResponse({
+        'name': name,
+        'stats': stats,
+        't': t_sel,
+        'y': y_sel,
+        'tMin': t_min,
+        'tMax': t_max,
+        'trigT': trig_t,
+    })
 
 
 # ============================================================

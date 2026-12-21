@@ -610,23 +610,25 @@
 </dialog>
 
 <!-- 未映射原始通道弹窗 -->
-<dialog class="info-dialog wide-dialog" id="unmappedModal" closedby="any">
+<dialog class="info-dialog wide-dialog unm-dialog" id="unmappedModal" closedby="any">
   <div class="info-modal-head">
     <h2 class="info-modal-title">🔍 未映射原始通道</h2>
+    <span class="unm-head-hint">显示全部未映射通道 · 悬浮行预览缩略图与统计 · Shift+点击连选 · 双击绘图</span>
     <button type="button" class="btn tiny" data-close-dialog="unmappedModal">✕ 关闭</button>
   </div>
-  <div class="info-modal-body">
+  <div class="info-modal-body unm-modal-body">
     <div class="dlg-inline-form">
       <input type="search" id="unmFilter" class="ol-input" placeholder="搜索通道名（多词空格隔开，如 pit temp）…" style="flex:1">
       <label class="chk" title="仅显示记录期内数值发生过变化的通道"><input type="checkbox" id="unmChangedOnly">仅看有变化</label>
       <label class="chk" title="仅显示当前已勾选的通道"><input type="checkbox" id="unmSelectedOnly">仅看已选</label>
       <span id="unmCount" class="ev-count">0 条</span>
     </div>
-    <div class="ol-table-wrap unm-table-wrap">
+    <div class="ol-table-wrap unm-table-wrap" id="unmTableWrap">
       <table class="ev-table unm-table" id="unmappedTable">
         <thead>
           <tr>
             <th class="unm-chk-col"><input type="checkbox" id="unmSelectAll" title="全选/取消全选当前筛选结果"></th>
+            <th class="unm-idx-col" title="当前列表序号">#</th>
             <th class="unm-sort" data-unmsort="name">原始通道名 <span class="ol-sort-ind"></span></th>
             <th class="unm-sort" data-unmsort="min" style="width:105px">最小值 <span class="ol-sort-ind"></span></th>
             <th class="unm-sort" data-unmsort="max" style="width:105px">最大值 <span class="ol-sort-ind"></span></th>
@@ -650,6 +652,7 @@
       </div>
     </div>
   </div>
+  <div class="unm-preview-pop" id="unmPreviewPop" hidden aria-hidden="true"></div>
 </dialog>
 
 <!-- 多文件批量汇总看板弹窗 -->
