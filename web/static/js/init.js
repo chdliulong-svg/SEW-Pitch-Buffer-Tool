@@ -551,6 +551,7 @@ function onConfigSyncMsg(d) {
   const colFaultTxt = $('olColFaultTxt');
   const colFarm = $('olColFarm');
   const colFarmTxt = $('olColFarmTxt');
+  const colTurbine = $('olColTurbine');
   const colFilename = $('olColFilename');
   const btnResetCols = $('btnOlResetFilters');
   if (!modal || !form || !tbody) return;
@@ -564,7 +565,7 @@ function onConfigSyncMsg(d) {
   let suppressSortUntil = 0;
 
   const COL_WIDTH_STORAGE_KEY = 'spot_ol_col_widths_v1';
-  const DEFAULT_COL_WIDTHS = [132, 84, 280, 410, 270, 86];
+  const DEFAULT_COL_WIDTHS = [132, 84, 260, 348, 82, 270, 86];
 
   function applyColWidthRatios(widths) {
     if (!colGroup || !tableEl || !Array.isArray(widths) || !widths.length) return;
@@ -817,6 +818,7 @@ function onConfigSyncMsg(d) {
       faultTxt: (colFaultTxt && colFaultTxt.value ? colFaultTxt.value : '').trim().toLowerCase(),
       farm: colFarm ? colFarm.value : '',
       farmTxt: (colFarmTxt && colFarmTxt.value ? colFarmTxt.value : '').trim().toLowerCase(),
+      turbine: (colTurbine && colTurbine.value ? colTurbine.value : '').trim().toLowerCase(),
       filename: (colFilename && colFilename.value ? colFilename.value : '').trim().toLowerCase(),
     };
   }
@@ -826,6 +828,18 @@ function onConfigSyncMsg(d) {
   }
   function itemFaultText(it) {
     return it.faultName || it.timesFault || '';
+  }
+  function itemTurbineText(it) {
+    if (it && it.turbineNo) return String(it.turbineNo);
+    const raw = String((it && it.turbine) || '').trim();
+    if (raw) {
+      const m = raw.match(/^F\d+[-_]?([A-Za-z]+\d+[A-Za-z0-9-]*)$/i);
+      if (m) return m[1];
+    }
+    const fn = String((it && it.filename) || '').trim();
+    const mFn = fn.match(/(?:^|_)F\d+[-_]?([A-Za-z]+\d+[A-Za-z0-9-]*)(?:_|\.|$)/i);
+    if (mFn) return mFn[1];
+    return raw;
   }
 
   function matchFilters(it, flt, skipKey) {
@@ -849,6 +863,11 @@ function onConfigSyncMsg(d) {
     if (skipKey !== 'farmTxt' && flt.farmTxt) {
       const tokens = flt.farmTxt.split(/\s+/).filter(Boolean);
       const hay = (it.farm || '').toLowerCase();
+      if (!tokens.every((t) => hay.includes(t))) return false;
+    }
+    if (skipKey !== 'turbine' && flt.turbine) {
+      const tokens = flt.turbine.split(/\s+/).filter(Boolean);
+      const hay = itemTurbineText(it).toLowerCase();
       if (!tokens.every((t) => hay.includes(t))) return false;
     }
     if (skipKey !== 'filename' && flt.filename) {
@@ -885,8 +904,9 @@ function onConfigSyncMsg(d) {
     if (colTime) colTime.classList.toggle('active-flt', !!flt.time);
     if (colFaultTxt) colFaultTxt.classList.toggle('active-flt', !!flt.faultTxt);
     if (colFarmTxt) colFarmTxt.classList.toggle('active-flt', !!flt.farmTxt);
+    if (colTurbine) colTurbine.classList.toggle('active-flt', !!flt.turbine);
     if (colFilename) colFilename.classList.toggle('active-flt', !!flt.filename);
-    const hasAny = !!(flt.time || flt.plat || flt.fault || flt.faultTxt || flt.farm || flt.farmTxt || flt.filename);
+    const hasAny = !!(flt.time || flt.plat || flt.fault || flt.faultTxt || flt.farm || flt.farmTxt || flt.turbine || flt.filename);
     if (btnResetCols) btnResetCols.disabled = !hasAny;
     return hasAny;
   }
@@ -898,6 +918,7 @@ function onConfigSyncMsg(d) {
     if (colFaultTxt) colFaultTxt.value = '';
     if (colFarm) colFarm.value = '';
     if (colFarmTxt) colFarmTxt.value = '';
+    if (colTurbine) colTurbine.value = '';
     if (colFilename) colFilename.value = '';
     renderOnlineTable();
   }
@@ -967,10 +988,11 @@ function onConfigSyncMsg(d) {
     const getSortVal = (it) => {
       if (sortKey === 'occurTime') return it.occurTime || it.month || '';
       if (sortKey === 'faultName') return itemFaultText(it);
+      if (sortKey === 'turbineNo') return itemTurbineText(it);
       return it[sortKey] || '';
     };
     list.sort((a, b) => {
-      const cmp = String(getSortVal(a)).localeCompare(String(getSortVal(b)), 'zh-Hans-CN');
+      const cmp = String(getSortVal(a)).localeCompare(String(getSortVal(b)), 'zh-Hans-CN', { numeric: true });
       return sortAsc ? cmp : -cmp;
     });
 
@@ -985,7 +1007,7 @@ function onConfigSyncMsg(d) {
     if (!list.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 6;
+      td.colSpan = 7;
       td.className = 'ol-empty-cell';
       td.textContent = allItems.length ? '当前列筛选条件下无匹配记录' : `未查到符合条件（${filterDesc}）的 Buffer 记录`;
       tr.appendChild(td);
@@ -1040,6 +1062,14 @@ function onConfigSyncMsg(d) {
       tdFarm.textContent = it.farm || '—';
       tdFarm.title = it.farm || '';
       tr.appendChild(tdFarm);
+
+      const tdTurbine = document.createElement('td');
+      tdTurbine.className = 'ol-mono';
+      tdTurbine.style.textAlign = 'center';
+      const tbTxt = itemTurbineText(it);
+      tdTurbine.textContent = tbTxt || '—';
+      tdTurbine.title = tbTxt || it.filename || '';
+      tr.appendChild(tdTurbine);
 
       const tdFile = document.createElement('td');
       tdFile.className = 'ol-ellipsis';
@@ -1127,7 +1157,7 @@ function onConfigSyncMsg(d) {
   if (selFaultMode) {
     selFaultMode.addEventListener('change', () => { if (hasQueried) runQuery(); });
   }
-  [colTime, colFaultTxt, colFarmTxt, colFilename].forEach((el) => {
+  [colTime, colFaultTxt, colFarmTxt, colTurbine, colFilename].forEach((el) => {
     if (el) el.addEventListener('input', renderOnlineTable);
   });
   [colPlat, colFault, colFarm].forEach((el) => {
