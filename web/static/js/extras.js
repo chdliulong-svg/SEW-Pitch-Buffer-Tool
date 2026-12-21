@@ -977,6 +977,66 @@ function renderUnmappedTable() {
 
   tb.addEventListener('mouseleave', _hideUnmPreview);
 
+  const unmMenu = $('unmCtxMenu');
+  function _hideUnmCtxMenu() {
+    if (unmMenu) unmMenu.hidden = true;
+  }
+  function _showUnmCtxMenu(x, y, c) {
+    if (!unmMenu || !c) return;
+    const items = [
+      {
+        label: '🔢 按位解析绘图…',
+        act: () => openBitParseModal({
+          axis: 0,
+          key: c.key,
+          varName: c.name,
+          min: c.min,
+          max: c.max,
+          fromUnmapped: true,
+        }),
+      },
+      { sep: true },
+      { label: '📈 叠画到当前页', act: () => _plotUnmappedCurves([c], false) },
+      { label: '＋ 新建页绘制', act: () => _plotUnmappedCurves([c], true) },
+      {
+        label: '📋 复制通道名',
+        act: async () => {
+          try {
+            await navigator.clipboard.writeText(c.name);
+            toast(`已复制：${c.name}`);
+          } catch (err) {
+            toast('复制失败：' + err.message, true);
+          }
+        },
+      },
+    ];
+    unmMenu.replaceChildren();
+    items.forEach((it) => {
+      if (it.sep) {
+        const sep = document.createElement('div');
+        sep.className = 'ctx-sep';
+        unmMenu.appendChild(sep);
+        return;
+      }
+      const d = document.createElement('div');
+      d.className = 'ctx-item';
+      d.textContent = it.label;
+      d.addEventListener('click', (me) => {
+        me.stopPropagation();
+        _hideUnmCtxMenu();
+        it.act();
+      });
+      unmMenu.appendChild(d);
+    });
+    unmMenu.hidden = false;
+    const mw = unmMenu.offsetWidth || 168;
+    const mh = unmMenu.offsetHeight || 140;
+    const left = Math.min(x, (window.innerWidth || 1280) - mw - 6);
+    const top = Math.min(y, (window.innerHeight || 800) - mh - 6);
+    unmMenu.style.left = Math.max(4, left) + 'px';
+    unmMenu.style.top = Math.max(4, top) + 'px';
+  }
+
   tb.addEventListener('contextmenu', (ev) => {
     const tr = ev.target && ev.target.closest ? ev.target.closest('tr[data-unm-idx]') : null;
     if (!tr) return;
@@ -985,22 +1045,38 @@ function renderUnmappedTable() {
     _hideUnmPreview();
     const idx = parseInt(tr.dataset.unmIdx, 10);
     const c = _unmVisibleList[idx];
-    if (c && typeof openBitParseModal === 'function') {
-      openBitParseModal({
-        axis: 0,
-        key: c.key,
-        varName: c.name,
-        min: c.min,
-        max: c.max,
-        fromUnmapped: true,
-      });
-    }
+    if (c) _showUnmCtxMenu(ev.clientX, ev.clientY, c);
   });
 
+  document.addEventListener('click', (ev) => {
+    if (unmMenu && !unmMenu.hidden && !unmMenu.contains(ev.target)) _hideUnmCtxMenu();
+  });
+  document.addEventListener('contextmenu', (ev) => {
+    if (unmMenu && !unmMenu.hidden && !tb.contains(ev.target)) _hideUnmCtxMenu();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && unmMenu && !unmMenu.hidden) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      _hideUnmCtxMenu();
+    }
+  }, true);
+  window.addEventListener('resize', _hideUnmCtxMenu);
+
   const wrap = $('unmTableWrap');
-  if (wrap) wrap.addEventListener('scroll', _hideUnmPreview, { passive: true });
+  if (wrap) {
+    wrap.addEventListener('scroll', () => {
+      _hideUnmPreview();
+      _hideUnmCtxMenu();
+    }, { passive: true });
+  }
   const dlg = $('unmappedModal');
-  if (dlg) dlg.addEventListener('close', _hideUnmPreview);
+  if (dlg) {
+    dlg.addEventListener('close', () => {
+      _hideUnmPreview();
+      _hideUnmCtxMenu();
+    });
+  }
 })();
 
 if ($('unmFilter')) {

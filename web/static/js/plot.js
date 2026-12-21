@@ -941,12 +941,65 @@ $('btnPng').addEventListener('click', exportPng);
     elTree.querySelectorAll('.bit-children').forEach((bc) => bc.classList.toggle('open', expand));
   }
 
-  function buildTreeItems() {
+  function buildTreeItems(sigEl) {
     const hasTree = !!(S.signalTree && elTree && elTree.querySelector('.axis-node'));
-    return [
-      { label: '展开全部', act: () => setTreeExpandAll(true), disabled: !hasTree },
-      { label: '折叠全部', act: () => setTreeExpandAll(false), disabled: !hasTree },
-    ];
+    const items = [];
+    if (sigEl && sigEl.dataset && sigEl.dataset.key) {
+      const axNum = parseInt(sigEl.dataset.axis, 10);
+      const axis = Number.isFinite(axNum) ? axNum : 0;
+      const key = sigEl.dataset.key;
+      const varName = key.endsWith('_raw') ? key.slice(0, -4) : key;
+      const nmEl = sigEl.querySelector('.sig-name');
+      const displayLabel = nmEl ? nmEl.textContent.trim() : '';
+      const sigObj = (typeof findSig === 'function' ? findSig(axis, key) : null) || {
+        axis, key, label: displayLabel || varName, unit: '',
+      };
+      items.push({
+        label: '叠画到当前子图',
+        act: () => addCurve({ axis, key, label: sigObj.label, unit: sigObj.unit }, false),
+      });
+      items.push({
+        label: '新建页绘制',
+        act: () => addCurve({ axis, key, label: sigObj.label, unit: sigObj.unit }, true),
+      });
+      if (axis > 0 && typeof findCounterpartCurves === 'function') {
+        items.push({
+          label: '一键三轴同绘',
+          act: () => {
+            const cs = findCounterpartCurves(key);
+            if (cs.length) setPageCurves(cs, true);
+            else addCurve({ axis, key, label: sigObj.label, unit: sigObj.unit }, false);
+          },
+        });
+      }
+      items.push({ sep: true });
+      items.push({
+        label: '🔢 按位解析绘图…',
+        disabled: typeof openBitParseModal !== 'function',
+        act: () => openBitParseModal({
+          axis,
+          key,
+          varName,
+          displayLabel,
+          fromUnmapped: false,
+        }),
+      });
+      items.push({
+        label: '复制变量名',
+        act: async () => {
+          try {
+            await navigator.clipboard.writeText(varName);
+            toast(`已复制：${varName}`);
+          } catch (err) {
+            toast('复制失败：' + err.message, true);
+          }
+        },
+      });
+      items.push({ sep: true });
+    }
+    items.push({ label: '展开全部', act: () => setTreeExpandAll(true), disabled: !hasTree });
+    items.push({ label: '折叠全部', act: () => setTreeExpandAll(false), disabled: !hasTree });
+    return items;
   }
 
   function showMenu(x, y, customItems) {
@@ -986,22 +1039,7 @@ $('btnPng').addEventListener('click', exportPng);
     elTree.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       const sigEl = e.target && e.target.closest ? e.target.closest('.sig-item') : null;
-      if (sigEl && sigEl.dataset && sigEl.dataset.key && typeof openBitParseModal === 'function') {
-        hideMenu();
-        const axNum = parseInt(sigEl.dataset.axis, 10);
-        const key = sigEl.dataset.key;
-        const varName = key.endsWith('_raw') ? key.slice(0, -4) : key;
-        const nmEl = sigEl.querySelector('.sig-name');
-        openBitParseModal({
-          axis: Number.isFinite(axNum) ? axNum : 0,
-          key,
-          varName,
-          displayLabel: nmEl ? nmEl.textContent.trim() : '',
-          fromUnmapped: false,
-        });
-        return;
-      }
-      showMenu(e.clientX, e.clientY, buildTreeItems());
+      showMenu(e.clientX, e.clientY, buildTreeItems(sigEl));
     });
   }
 
