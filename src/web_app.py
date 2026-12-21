@@ -1328,6 +1328,64 @@ def _get_raw_channel_sig(res, s_dict, key):
     return sig
 
 
+def _resolve_bit_signal(res, s_dict, axis, key):
+    """按位解析虚拟信号：key 形如 __bit__:<base_key>:<bit>（bit 从 0 开始）。"""
+    if not key.startswith('__bit__:'):
+        return None
+    rest = key[len('__bit__:'):]
+    if ':' not in rest:
+        return None
+    base_key, bit_str = rest.rsplit(':', 1)
+    if not base_key:
+        return None
+    try:
+        bit_idx = int(bit_str)
+    except ValueError:
+        return None
+    if bit_idx < 0 or bit_idx > 63:
+        return None
+
+    base_sig = res.axes.get(axis, {}).get(base_key)
+    if base_sig is None and base_key.startswith('__raw__:'):
+        base_sig = _get_raw_channel_sig(res, s_dict, base_key)
+    elif base_sig is None and base_key.startswith('__derived__:'):
+        base_sig = _resolve_derived_signal(res, axis, base_key)
+    if base_sig is None or not _is_numeric(base_sig):
+        return None
+
+    vals = np.asarray(base_sig.v, dtype=np.float64)
+    out = np.full(vals.shape, np.nan, dtype=np.float64)
+    fin = np.isfinite(vals)
+    if np.any(fin):
+        with np.errstate(all='ignore'):
+            iv = np.rint(vals[fin]).astype(np.int64).astype(np.uint64)
+            out[fin] = ((iv >> np.uint64(bit_idx)) & np.uint64(1)).astype(np.float64)
+
+    if base_key.startswith('__raw__:'):
+        var_name = base_key[len('__raw__:'):]
+    else:
+        var_name = base_key[:-4] if base_key.endswith('_raw') else base_key
+
+    from buffer_decoder import Sig
+    sig = Sig(key, '%s.bit%d' % (var_name, bit_idx), '', 'state', 'derived')
+    sig.meta = {'bit': bit_idx, 'parent': var_name}
+    sig.t = res.t[:min(len(res.t), len(out))] if res.t is not None else None
+    sig.v = out
+    return sig
+
+
+def _resolve_any_signal(res, s_dict, axis, key):
+    """统一解析常规信号、按位解析(__bit__)、派生(__derived__)与未映射原始(__raw__)信号。"""
+    sig = res.axes.get(axis, {}).get(key)
+    if sig is None and key.startswith('__bit__:'):
+        sig = _resolve_bit_signal(res, s_dict, axis, key)
+    elif sig is None and key.startswith('__derived__:'):
+        sig = _resolve_derived_signal(res, axis, key)
+    elif sig is None and key.startswith('__raw__:'):
+        sig = _get_raw_channel_sig(res, s_dict, key)
+    return sig
+
+
 @app.post('/api/series')
 def series(req: SeriesReq):
     if len(req.keys) > 64:
@@ -1350,11 +1408,7 @@ def series(req: SeriesReq):
     for item in req.keys:
         axis = int(item.axis)
         key = item.key
-        sig = res.axes.get(axis, {}).get(key)
-        if sig is None and key.startswith('__derived__:'):
-            sig = _resolve_derived_signal(res, axis, key)
-        elif sig is None and key.startswith('__raw__:'):
-            sig = _get_raw_channel_sig(res, s, key)
+        sig = _resolve_any_signal(res, s, axis, key)
         ok = sig is not None and _is_numeric(sig)
         resolved.append((axis, key, sig, ok))
 
@@ -1693,11 +1747,7 @@ def export_window_csv(req: ExportWindowReq):
     for item in req.keys:
         ax = int(item.axis)
         key = item.key
-        sig = res.axes.get(ax, {}).get(key)
-        if sig is None and key.startswith('__derived__:'):
-            sig = _resolve_derived_signal(res, ax, key)
-        elif sig is None and key.startswith('__raw__:'):
-            sig = _get_raw_channel_sig(res, s, key)
+        sig = _resolve_any_signal(res, s, ax, key)
         if sig is not None and _is_numeric(sig):
             ax_name = '主控' if ax == 0 else ('轴%d' % ax)
             unit_part = (' [%s]' % sig.unit) if sig.unit else ''
@@ -2217,11 +2267,7 @@ def compute_fft(req: FftReq):
     for item in req.keys:
         ax = int(item.axis)
         key = item.key
-        sig = res.axes.get(ax, {}).get(key)
-        if sig is None and key.startswith('__derived__:'):
-            sig = _resolve_derived_signal(res, ax, key)
-        elif sig is None and key.startswith('__raw__:'):
-            sig = _get_raw_channel_sig(res, s, key)
+        sig = _resolve_any_signal(res, s, ax, key)
         if sig is None or not _is_numeric(sig):
             continue
         valid_sel = sel[sel < len(sig.v)]
@@ -2341,11 +2387,7 @@ def eval_math_series(req: MathSeriesReq):
         if not vname.isidentifier():
             raise HTTPException(400, '非法变量名: %s' % vname)
         ax = int(ref.axis)
-        sig = res.axes.get(ax, {}).get(ref.key)
-        if sig is None and ref.key.startswith('__derived__:'):
-            sig = _resolve_derived_signal(res, ax, ref.key)
-        elif sig is None and ref.key.startswith('__raw__:'):
-            sig = _get_raw_channel_sig(res, s, ref.key)
+        sig = _resolve_any_signal(res, s, ax, ref.key)
         if sig is None or not _is_numeric(sig):
             raise HTTPException(400, '变量 %s 绑定的信号不存在或非数值' % vname)
         n_min = min(n_min, len(sig.v))

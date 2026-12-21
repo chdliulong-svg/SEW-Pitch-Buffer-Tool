@@ -1461,3 +1461,11 @@ dialog.online-dialog.is-fullscreen{
 .unm-pv-stat span { font-size: 10px; color: var(--text-dim, #64748b); }
 .unm-pv-stat b { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .unm-pv-foot { margin-top: 6px; padding-top: 5px; border-top: 1px dashed var(--border, #cbd5e1); font-size: 10.5px; color: var(--text-dim, #64748b); font-family: var(--mono, ui-monospace, Consolas, monospace); }
+
+/* 按位解析绘图弹窗 */
+.bp-var-box { background: var(--panel2, #f1f5f9); border: 1px solid var(--border, #cbd5e1); border-radius: 6px; padding: 7px 10px; }
+.bp-var-name { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 12.5px; font-weight: 600; color: var(--text, #0f172a); word-break: break-all; }
+.bp-var-meta { font-size: 11px; color: var(--text-dim, #64748b); margin-top: 2px; }
+.bp-bit-input { flex: 1; font-family: var(--mono, ui-monospace, Consolas, monospace); }
+.bp-preview { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 11.5px; color: var(--accent, #2563eb); background: rgba(47, 129, 247, 0.08); border-radius: 5px; padding: 5px 8px; word-break: break-all; }
+.bp-error { font-size: 11.5px; color: #dc2626; }

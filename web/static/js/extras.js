@@ -977,6 +977,26 @@ function renderUnmappedTable() {
 
   tb.addEventListener('mouseleave', _hideUnmPreview);
 
+  tb.addEventListener('contextmenu', (ev) => {
+    const tr = ev.target && ev.target.closest ? ev.target.closest('tr[data-unm-idx]') : null;
+    if (!tr) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    _hideUnmPreview();
+    const idx = parseInt(tr.dataset.unmIdx, 10);
+    const c = _unmVisibleList[idx];
+    if (c && typeof openBitParseModal === 'function') {
+      openBitParseModal({
+        axis: 0,
+        key: c.key,
+        varName: c.name,
+        min: c.min,
+        max: c.max,
+        fromUnmapped: true,
+      });
+    }
+  });
+
   const wrap = $('unmTableWrap');
   if (wrap) wrap.addEventListener('scroll', _hideUnmPreview, { passive: true });
   const dlg = $('unmappedModal');
@@ -1186,6 +1206,142 @@ if ($('btnCcApply')) {
 
 if ($('btnOpenShortcuts')) {
   $('btnOpenShortcuts').addEventListener('click', toggleShortcutModal);
+}
+
+// ---------- 按位解析绘图弹窗（支持已加载信号与未映射原始通道） ----------
+let _bpTarget = null;
+
+function _parseBitListInput(raw) {
+  const txt = String(raw || '').trim();
+  if (!txt) return { ok: false, error: '请输入 bit 位编号（从 0 开始，0~63）' };
+  const parts = txt.split(/[\s,，;；]+/).filter(Boolean);
+  if (!parts.length) return { ok: false, error: '请输入 bit 位编号（从 0 开始，0~63）' };
+  const bits = [];
+  const seen = new Set();
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    const mRange = part.match(/^(\d+)\s*[-~～]\s*(\d+)$/);
+    if (mRange) {
+      let a = parseInt(mRange[1], 10);
+      let b = parseInt(mRange[2], 10);
+      if (a > b) [a, b] = [b, a];
+      if (a < 0 || b > 63) return { ok: false, error: `bit 位范围需在 0~63 之间：${part}` };
+      for (let k = a; k <= b; k++) {
+        if (!seen.has(k)) { seen.add(k); bits.push(k); }
+      }
+      continue;
+    }
+    if (!/^\d+$/.test(part)) {
+      return { ok: false, error: `无效的 bit 位格式：${part}（示例：7 或 0,2,7 或 0-3）` };
+    }
+    const v = parseInt(part, 10);
+    if (v < 0 || v > 63) return { ok: false, error: `bit 位需在 0~63 之间：${v}` };
+    if (!seen.has(v)) { seen.add(v); bits.push(v); }
+  }
+  if (bits.length > 32) return { ok: false, error: '单次最多解析 32 个 bit 位' };
+  return { ok: true, bits };
+}
+
+function _updateBitParsePreview() {
+  const inp = $('bpBitInput');
+  const pvEl = $('bpNamePreview');
+  const errEl = $('bpError');
+  if (!_bpTarget || !inp || !pvEl || !errEl) return;
+  const parsed = _parseBitListInput(inp.value);
+  if (!parsed.ok) {
+    errEl.textContent = parsed.error;
+    errEl.hidden = false;
+    pvEl.textContent = '绘图名称：—';
+    return;
+  }
+  errEl.hidden = true;
+  const names = parsed.bits.map((b) => `${_bpTarget.varName}.bit${b}`);
+  pvEl.textContent = '绘图名称：' + (names.length > 6 ? names.slice(0, 6).join('、') + ` 等 ${names.length} 项` : names.join('、'));
+}
+
+function openBitParseModal(target) {
+  if (!target || !target.key || !S.sessionId) return;
+  _bpTarget = target;
+  if ($('bpVarName')) $('bpVarName').textContent = target.varName || target.key;
+  if ($('bpVarMeta')) {
+    const parts = [];
+    if (target.fromUnmapped) parts.push('未映射原始通道');
+    else parts.push(axisLabel(target.axis));
+    if (target.displayLabel && target.displayLabel !== target.varName) parts.push(target.displayLabel);
+    if (typeof target.min === 'number' && typeof target.max === 'number' && isFinite(target.min) && isFinite(target.max)) {
+      parts.push(`范围 ${_fmtUnmNum(target.min, 3)} ~ ${_fmtUnmNum(target.max, 3)}`);
+    }
+    $('bpVarMeta').textContent = parts.join(' · ');
+  }
+  const inp = $('bpBitInput');
+  if (inp) {
+    inp.value = '0';
+  }
+  _updateBitParsePreview();
+  openDialogById('bitParseModal');
+  if (inp) {
+    setTimeout(() => {
+      inp.focus();
+      if (typeof inp.select === 'function') inp.select();
+    }, 30);
+  }
+}
+
+function _submitBitParse(newPage) {
+  if (!_bpTarget || !S.sessionId) return;
+  const inp = $('bpBitInput');
+  const errEl = $('bpError');
+  const parsed = _parseBitListInput(inp ? inp.value : '');
+  if (!parsed.ok) {
+    if (errEl) { errEl.textContent = parsed.error; errEl.hidden = false; }
+    if (inp) inp.focus();
+    return;
+  }
+  const t = _bpTarget;
+  const curves = parsed.bits.map((b) => ({
+    axis: t.axis,
+    key: `__bit__:${t.key}:${b}`,
+    label: `${t.varName}.bit${b}`,
+    unit: '',
+  }));
+  closeDialogById('bitParseModal');
+  if (newPage) {
+    if (typeof setPageCurves === 'function') setPageCurves(curves, true);
+  } else {
+    const page = S.pages[S.curPage];
+    const sub = (typeof getActiveSubplot === 'function') ? getActiveSubplot(page) : null;
+    if (sub) {
+      let added = 0;
+      curves.forEach((cv) => {
+        if (!sub.curves.some((x) => x.axis === cv.axis && x.key === cv.key)) {
+          sub.curves.push(cv);
+          added += 1;
+        }
+      });
+      if (typeof updateCurveCount === 'function') updateCurveCount();
+      if (typeof redraw === 'function') redraw();
+      if (!added) toast('所选 bit 曲线已在当前子图中');
+    } else if (typeof addCurve === 'function') {
+      curves.forEach((cv) => addCurve(cv, false));
+    }
+  }
+  if (t.fromUnmapped && $('unmCloseOnPlot') && $('unmCloseOnPlot').checked) {
+    closeDialogById('unmappedModal');
+  }
+  toast(`已按位解析并绘制：${curves.map((c) => c.label).slice(0, 4).join('、')}${curves.length > 4 ? ` 等${curves.length}项` : ''}`);
+}
+
+if ($('bpBitInput')) {
+  $('bpBitInput').addEventListener('input', _updateBitParsePreview);
+}
+if ($('bitParseForm')) {
+  $('bitParseForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    _submitBitParse(false);
+  });
+}
+if ($('btnBpNewPage')) {
+  $('btnBpNewPage').addEventListener('click', () => _submitBitParse(true));
 }
 
 // ---------- Plotly 绘图钩子：注入阈值线与跨文件叠加曲线 ----------
