@@ -542,8 +542,8 @@
       <div class="hf-mode-wrap" title="旧链路支持 10 分钟段与整小时；新链路固定按整小时走独立网关并自动清理临时文件">
         <span class="hf-mode-lbl">获取链路</span>
         <div class="ev-view-sw" id="hfModeSwitch">
-          <button type="button" class="pill active" data-hfmode="legacy">旧链路 (10分/整时)</button>
-          <button type="button" class="pill" data-hfmode="new">新链路 (整时推荐)</button>
+          <button type="button" class="pill" data-hfmode="legacy">旧链路 (10分/整时)</button>
+          <button type="button" class="pill active" data-hfmode="new">新链路 (整时推荐)</button>
         </div>
       </div>
     </div>
@@ -557,17 +557,34 @@
 
     <!-- Tab 1: 手动选择 -->
     <form class="hf-pane active" id="hfPaneManual">
-      <div class="hf-form-grid">
-        <label class="ol-field">
-          <span>风场编号</span>
-          <input type="text" id="hfFarmInput" class="ol-input" list="hfFarmList" placeholder="如 F278 或 F278_风场名" autocomplete="off" required>
-          <datalist id="hfFarmList"></datalist>
-        </label>
-        <label class="ol-field">
-          <span>机组编号（自动补3位）</span>
-          <input type="text" id="hfWtInput" class="ol-input ol-mono" list="hfWtList" placeholder="如 7 或 007" autocomplete="off" required>
-          <datalist id="hfWtList"></datalist>
-        </label>
+      <div class="hf-form-grid hf-form-grid-top">
+        <div class="ol-field hf-field-farm">
+          <div class="hf-lbl-row">
+            <span>风场（随时可切换）</span>
+            <input type="text" id="hfFarmFilter" class="hf-farm-filter" placeholder="筛选：F278 / 张北" autocomplete="off" title="按风场编号或名称筛选下拉项，不影响已选风场">
+          </div>
+          <select id="hfFarmSelect" class="mini-select hf-select" aria-label="选择风场">
+            <option value="">-- 请先加载风场或选手动输入 --</option>
+            <option value="__manual__">✎ 手动输入风场编号…</option>
+          </select>
+          <input type="text" id="hfFarmInput" class="ol-input ol-mono" placeholder="输入风场编号，如 F278（回车查询机组）" autocomplete="off" hidden>
+          <div class="hf-inline-hint" id="hfFarmHint">加载风场后可下拉自由切换，选定后自动查询机组</div>
+        </div>
+        <div class="ol-field hf-field-wt">
+          <div class="hf-lbl-row">
+            <span>机组（自动补3位）</span>
+            <button type="button" class="hf-mini-link" id="btnHfRefreshWts" title="通过完整度接口查询该风场近期有数据的机组">↻ 查机组</button>
+          </div>
+          <select id="hfWtSelect" class="mini-select hf-select" aria-label="选择机组">
+            <option value="">-- 请先选择风场 --</option>
+            <option value="__manual__">✎ 手动输入机组编号…</option>
+          </select>
+          <input type="text" id="hfWtInput" class="ol-input ol-mono" placeholder="输入机组编号，如 7 或 007" autocomplete="off" hidden>
+          <div class="hf-inline-hint" id="hfWtHint">选定风场后自动加载该风场机组列表</div>
+        </div>
+      </div>
+
+      <div class="hf-form-grid hf-form-grid-time">
         <label class="ol-field">
           <span>日期</span>
           <input type="date" id="hfDay" class="ol-input" required>
@@ -578,12 +595,12 @@
         </label>
         <label class="ol-field">
           <span>时间窗口粒度</span>
-          <select id="hfRange" class="mini-select">
-            <option value="">整小时 (HH:00 → HH+1:00)</option>
+          <select id="hfRange" class="mini-select" disabled>
+            <option value="" selected>整小时 (HH:00 → HH+1:00)</option>
             <option value="0">00 → 10 分</option>
             <option value="1">10 → 20 分</option>
             <option value="2">20 → 30 分</option>
-            <option value="3" selected>30 → 40 分</option>
+            <option value="3">30 → 40 分</option>
             <option value="4">40 → 50 分</option>
             <option value="5">50 → 60 分</option>
           </select>
@@ -592,7 +609,7 @@
 
       <div class="hf-actions-row">
         <button type="button" class="btn tiny" id="btnHfQueryHours" title="查询所选日期前后共 7 天内哪些小时有高频数据">🔎 查询可用小时 (≤7天)</button>
-        <span class="hf-hint" id="hfModeHint">旧链路支持 10 分钟段（约 4.3 MB）或整小时（约 20 MB），单次请求即返回</span>
+        <span class="hf-hint" id="hfModeHint">新链路固定按整小时备文件到独立 FTP 网关（约 20 MB/h），下载后自动清理服务端临时文件</span>
         <button type="submit" class="btn primary tiny hf-submit" id="btnHfFetchManual">⬇ 获取高频文件</button>
       </div>
 

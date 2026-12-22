@@ -726,7 +726,7 @@ class HFParseNameReq(BaseModel):
 
 class HFFetchReq(BaseModel):
     userId: str
-    mode: str = 'legacy'          # 'legacy' (10分钟/整小时) | 'new' (整小时新网关)
+    mode: str = 'new'             # 'new' (整小时新网关，默认) | 'legacy' (10分钟/整小时)
     farmId: str = ''
     wtId: str = ''
     day: str = ''
@@ -745,6 +745,9 @@ async def hf_farms(req: HFFarmsReq):
         return JSONResponse(res)
     except hf_data.HFDataError as exc:
         raise HTTPException(exc.status_code, str(exc))
+    except Exception as exc:
+        logging.getLogger(__name__).exception('HF farms 接口异常')
+        raise HTTPException(502, '加载风场列表异常: %s' % exc)
 
 
 @app.post('/api/hf/completeness')
@@ -756,6 +759,9 @@ async def hf_completeness(req: HFCompletenessReq):
         return JSONResponse(res)
     except hf_data.HFDataError as exc:
         raise HTTPException(exc.status_code, str(exc))
+    except Exception as exc:
+        logging.getLogger(__name__).exception('HF completeness 接口异常')
+        raise HTTPException(502, '查询风场机组与完整度异常: %s' % exc)
 
 
 @app.post('/api/hf/hours')
@@ -767,6 +773,9 @@ async def hf_hours(req: HFHoursReq):
         return JSONResponse(res)
     except hf_data.HFDataError as exc:
         raise HTTPException(exc.status_code, str(exc))
+    except Exception as exc:
+        logging.getLogger(__name__).exception('HF hours 接口异常')
+        raise HTTPException(502, '查询可用小时列表异常: %s' % exc)
 
 
 @app.post('/api/hf/parse_name')
@@ -781,7 +790,7 @@ def hf_parse_name(req: HFParseNameReq):
 @app.post('/api/hf/fetch')
 async def hf_fetch(req: HFFetchReq):
     import hf_data
-    mode = 'new' if str(req.mode or '').strip().lower() == 'new' else 'legacy'
+    mode = 'legacy' if str(req.mode or '').strip().lower() == 'legacy' else 'new'
     try:
         all_files = []
         errors = []
@@ -836,6 +845,9 @@ async def hf_fetch(req: HFFetchReq):
         })
     except hf_data.HFDataError as exc:
         raise HTTPException(exc.status_code, str(exc))
+    except Exception as exc:
+        logging.getLogger(__name__).exception('HF fetch 接口异常')
+        raise HTTPException(502, '获取高频文件异常: %s' % exc)
 
 
 @app.get('/api/hf/cache')
