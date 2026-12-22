@@ -12,11 +12,6 @@ venv/
 .env
 deploy/linux/.env
 
-# 运行时生成的用户配置（/config 页面修改后存在这里）
-resources/mappings/*.json
-!resources/mappings/X3.default.json
-resources/bit_tables.json
-resources/vendor_faults.json
 
 # 上传文件 / 输出
 output/

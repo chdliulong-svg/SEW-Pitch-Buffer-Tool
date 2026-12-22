@@ -1,0 +1,83 @@
+{
+  "bit_tables": {
+    "STATUS3_BITS": {
+      "0": [
+        "LubBearPump2LowLevel",
+        "轴承润滑泵2低液位(仅轴2)"
+      ],
+      "1": [
+        "LubBearPump2Plunger",
+        "轴承润滑泵2柱塞信号"
+      ],
+      "2": [
+        "IMUChipFault",
+        "加速度/陀螺仪IMU芯片故障"
+      ],
+      "3": [
+        "BleedResistorTempOpen",
+        "泄放电阻温度检测断线"
+      ],
+      "4": [
+        "AutoFireRelease",
+        "自动消防喷放"
+      ],
+      "5": [
+        "LubBearPump1Plunger1",
+        "轴承润滑泵1柱塞信号1(仅轴2,A面,V5)"
+      ],
+      "6": [
+        "LubBearPump1Plunger3",
+        "轴承润滑泵1柱塞信号3(仅轴2,C面,V5)"
+      ],
+      "7": [
+        "BladeLockFineMode",
+        "叶片电动锁微调模式"
+      ],
+      "8": [
+        "LubP_24VOK",
+        "润滑24V电源报警(仅轴2)"
+      ],
+      "9": [
+        "LubGearLowLevel",
+        "齿轮润滑低液位(仅轴2)"
+      ],
+      "10": [
+        "LubGearPlunger",
+        "齿轮润滑柱塞信号(仅轴2)"
+      ],
+      "11": [
+        "LubBearPump1LowLevel",
+        "轴承润滑泵1低液位(仅轴2)"
+      ],
+      "12": [
+        "LubBearPump1Plunger",
+        "轴承润滑泵1柱塞信号"
+      ],
+      "13": [
+        "Manufacture_0",
+        "Manufacture bit0"
+      ],
+      "14": [
+        "Manufacture_1",
+        "Manufacture bit1"
+      ],
+      "15": [
+        "Manufacture_2",
+        "Manufacture bit2"
+      ]
+    }
+  },
+  "version": 1,
+  "enum_tables": {
+    "STATUS3_MANUFACTURE": {
+      "0": "电力电子",
+      "1": "阳光电源",
+      "2": "SSB",
+      "3": "国能信控",
+      "4": "电气风电",
+      "5": "未定义",
+      "6": "未定义",
+      "7": "未定义"
+    }
+  }
+}

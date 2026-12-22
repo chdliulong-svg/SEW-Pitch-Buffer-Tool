@@ -1,0 +1,387 @@
+{
+  "sepe25": {
+    "name": "电力电子2.5代",
+    "frame_mode": "l16h14",
+    "bits": [
+      {
+        "bit": 0,
+        "code": "L0001",
+        "desc": "过载报警",
+        "level": "alarm"
+      },
+      {
+        "bit": 1,
+        "code": "L0002",
+        "desc": "母线电压过压故障",
+        "level": "trip"
+      },
+      {
+        "bit": 2,
+        "code": "L0004",
+        "desc": "母线电压欠压",
+        "level": "trip"
+      },
+      {
+        "bit": 3,
+        "code": "L0008",
+        "desc": "外部24V电源异常",
+        "level": "trip"
+      },
+      {
+        "bit": 4,
+        "code": "L0010",
+        "desc": "电机位置码异常",
+        "level": "trip"
+      },
+      {
+        "bit": 5,
+        "code": "L0020",
+        "desc": "CANOPEN通讯故障",
+        "level": "trip"
+      },
+      {
+        "bit": 6,
+        "code": "L0040",
+        "desc": "IGBT过热",
+        "level": "trip"
+      },
+      {
+        "bit": 7,
+        "code": "L0080",
+        "desc": "SSI异常故障",
+        "level": "trip"
+      },
+      {
+        "bit": 8,
+        "code": "L0100",
+        "desc": "预留",
+        "level": "reserved"
+      },
+      {
+        "bit": 9,
+        "code": "L0200",
+        "desc": "驱动器过流",
+        "level": "trip"
+      },
+      {
+        "bit": 10,
+        "code": "L0400",
+        "desc": "预留",
+        "level": "reserved"
+      },
+      {
+        "bit": 11,
+        "code": "L0800",
+        "desc": "电流超差",
+        "level": "trip"
+      },
+      {
+        "bit": 12,
+        "code": "L1000",
+        "desc": "96度限位禁止运行",
+        "level": "trip"
+      },
+      {
+        "bit": 13,
+        "code": "L2000",
+        "desc": "预留",
+        "level": "reserved"
+      },
+      {
+        "bit": 14,
+        "code": "L4000",
+        "desc": "速度超差",
+        "level": "trip"
+      },
+      {
+        "bit": 15,
+        "code": "L8000",
+        "desc": "预留",
+        "level": "reserved"
+      },
+      {
+        "bit": 16,
+        "code": "H0001",
+        "desc": "抱闸24V电源异常",
+        "level": "trip"
+      },
+      {
+        "bit": 17,
+        "code": "H0002",
+        "desc": "内部24V电源异常",
+        "level": "trip"
+      },
+      {
+        "bit": 18,
+        "code": "H0004",
+        "desc": "预留",
+        "level": "reserved"
+      },
+      {
+        "bit": 19,
+        "code": "H0008",
+        "desc": "电网过压",
+        "level": "trip"
+      },
+      {
+        "bit": 20,
+        "code": "H0010",
+        "desc": "位置超差",
+        "level": "trip"
+      },
+      {
+        "bit": 21,
+        "code": "H0020",
+        "desc": "桨叶位置超限",
+        "level": "trip"
+      },
+      {
+        "bit": 22,
+        "code": "H0040",
+        "desc": "IGBT温度断线故障",
+        "level": "trip"
+      },
+      {
+        "bit": 23,
+        "code": "H0080",
+        "desc": "电机温度断线故障",
+        "level": "trip"
+      },
+      {
+        "bit": 24,
+        "code": "H0100",
+        "desc": "充电器通信故障",
+        "level": "trip"
+      },
+      {
+        "bit": 25,
+        "code": "H0200",
+        "desc": "底座风机故障",
+        "level": "trip"
+      },
+      {
+        "bit": 26,
+        "code": "H0400",
+        "desc": "内腔风机故障",
+        "level": "trip"
+      },
+      {
+        "bit": 27,
+        "code": "H0800",
+        "desc": "IGBT过流",
+        "level": "trip"
+      },
+      {
+        "bit": 28,
+        "code": "H1000",
+        "desc": "抱闸线圈过流/断线故障",
+        "level": "trip"
+      },
+      {
+        "bit": 29,
+        "code": "H2000",
+        "desc": "预留",
+        "level": "reserved"
+      },
+      {
+        "bit": 30,
+        "code": "B30",
+        "desc": "帧标识位",
+        "level": "reserved"
+      },
+      {
+        "bit": 31,
+        "code": "B31",
+        "desc": "帧标识位",
+        "level": "reserved"
+      }
+    ],
+    "frames": {
+      "00": [],
+      "01": [
+        {
+          "bit": 0,
+          "code": "L0001",
+          "desc": "过载报警",
+          "level": "alarm"
+        },
+        {
+          "bit": 1,
+          "code": "L0002",
+          "desc": "母线电压过压故障",
+          "level": "trip"
+        },
+        {
+          "bit": 2,
+          "code": "L0004",
+          "desc": "母线电压欠压",
+          "level": "trip"
+        },
+        {
+          "bit": 3,
+          "code": "L0008",
+          "desc": "外部24V电源异常",
+          "level": "trip"
+        },
+        {
+          "bit": 4,
+          "code": "L0010",
+          "desc": "电机位置码异常",
+          "level": "trip"
+        },
+        {
+          "bit": 5,
+          "code": "L0020",
+          "desc": "CANOPEN通讯故障",
+          "level": "trip"
+        },
+        {
+          "bit": 6,
+          "code": "L0040",
+          "desc": "IGBT过热",
+          "level": "trip"
+        },
+        {
+          "bit": 7,
+          "code": "L0080",
+          "desc": "SSI异常故障",
+          "level": "trip"
+        },
+        {
+          "bit": 8,
+          "code": "L0100",
+          "desc": "预留",
+          "level": "reserved"
+        },
+        {
+          "bit": 9,
+          "code": "L0200",
+          "desc": "驱动器过流",
+          "level": "trip"
+        },
+        {
+          "bit": 10,
+          "code": "L0400",
+          "desc": "预留",
+          "level": "reserved"
+        },
+        {
+          "bit": 11,
+          "code": "L0800",
+          "desc": "电流超差",
+          "level": "trip"
+        },
+        {
+          "bit": 12,
+          "code": "L1000",
+          "desc": "96度限位禁止运行",
+          "level": "trip"
+        },
+        {
+          "bit": 13,
+          "code": "L2000",
+          "desc": "预留",
+          "level": "reserved"
+        },
+        {
+          "bit": 14,
+          "code": "L4000",
+          "desc": "速度超差",
+          "level": "trip"
+        },
+        {
+          "bit": 15,
+          "code": "L8000",
+          "desc": "预留",
+          "level": "reserved"
+        },
+        {
+          "bit": 16,
+          "code": "H0001",
+          "desc": "抱闸24V电源异常",
+          "level": "trip"
+        },
+        {
+          "bit": 17,
+          "code": "H0002",
+          "desc": "内部24V电源异常",
+          "level": "trip"
+        },
+        {
+          "bit": 18,
+          "code": "H0004",
+          "desc": "预留",
+          "level": "reserved"
+        },
+        {
+          "bit": 19,
+          "code": "H0008",
+          "desc": "电网过压",
+          "level": "trip"
+        },
+        {
+          "bit": 20,
+          "code": "H0010",
+          "desc": "位置超差",
+          "level": "trip"
+        },
+        {
+          "bit": 21,
+          "code": "H0020",
+          "desc": "桨叶位置超限",
+          "level": "trip"
+        },
+        {
+          "bit": 22,
+          "code": "H0040",
+          "desc": "IGBT温度断线故障",
+          "level": "trip"
+        },
+        {
+          "bit": 23,
+          "code": "H0080",
+          "desc": "电机温度断线故障",
+          "level": "trip"
+        },
+        {
+          "bit": 24,
+          "code": "H0100",
+          "desc": "充电器通信故障",
+          "level": "trip"
+        },
+        {
+          "bit": 25,
+          "code": "H0200",
+          "desc": "底座风机故障",
+          "level": "trip"
+        },
+        {
+          "bit": 26,
+          "code": "H0400",
+          "desc": "内腔风机故障",
+          "level": "trip"
+        },
+        {
+          "bit": 27,
+          "code": "H0800",
+          "desc": "IGBT过流",
+          "level": "trip"
+        },
+        {
+          "bit": 28,
+          "code": "H1000",
+          "desc": "抱闸线圈过流/断线故障",
+          "level": "trip"
+        },
+        {
+          "bit": 29,
+          "code": "H2000",
+          "desc": "预留",
+          "level": "reserved"
+        }
+      ],
+      "10": [],
+      "11": []
+    }
+  }
+}
