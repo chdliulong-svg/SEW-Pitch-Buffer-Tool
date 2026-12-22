@@ -554,6 +554,7 @@ function onConfigSyncMsg(d) {
   const colTurbine = $('olColTurbine');
   const colFilename = $('olColFilename');
   const btnResetCols = $('btnOlResetFilters');
+  const btnClearCache = $('btnOlClearCache');
   if (!modal || !form || !tbody) return;
 
   let allItems = [];
@@ -779,9 +780,54 @@ function onConfigSyncMsg(d) {
     } catch (e) { /* 静默回退默认列表 */ }
   }
 
+  function fmtCacheBytes(n) {
+    const b = Number(n) || 0;
+    if (b >= 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
+    if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
+    if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
+    return b + ' B';
+  }
+
+  async function refreshOnlineCacheBtn() {
+    if (!btnClearCache) return;
+    try {
+      const st = await apiWithTimeout('/api/online/cache', {}, 6000);
+      const cnt = Number(st && st.totalCount) || 0;
+      const sz = Number(st && st.totalSize) || 0;
+      const pol = (st && st.policy) || {};
+      btnClearCache.textContent = cnt ? `🧹 清缓存 (${cnt} · ${fmtCacheBytes(sz)})` : '🧹 清缓存 (空)';
+      btnClearCache.title = `手动清理在线 Buffer 缓存（自动清理策略：保留 ${pol.maxAgeHours || 72}h / 上限 ${pol.maxMb || 512}MB）`;
+    } catch (e) { /* 静默忽略 */ }
+  }
+
+  if (btnClearCache) {
+    btnClearCache.addEventListener('click', async () => {
+      if (typeof confirm === 'function' && !confirm('确定清空在线 Buffer 本地缓存吗？（当前已打开的会话文件会自动保留）')) return;
+      btnClearCache.disabled = true;
+      try {
+        const res = await apiWithTimeout('/api/online/cache/clear', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'all' }),
+        }, 15000);
+        const skipped = Number(res.skippedProtected) || 0;
+        const msg = `已清理 ${res.deletedCount || 0} 个在线 Buffer 缓存（释放 ${fmtCacheBytes(res.freedBytes || 0)}）`
+          + (skipped ? `，保留 ${skipped} 个使用中文件` : '');
+        setStatus(msg, 'ok');
+        toast(msg);
+        refreshOnlineCacheBtn();
+      } catch (err) {
+        toast('清理在线缓存失败：' + err.message, true);
+      } finally {
+        btnClearCache.disabled = false;
+      }
+    });
+  }
+
   function showModal() {
     if (typeof closeAllPopovers === 'function') closeAllPopovers();
     ensurePlatforms();
+    refreshOnlineCacheBtn();
     if (typeof modal.showModal === 'function') {
       if (!modal.open) modal.showModal();
     } else {

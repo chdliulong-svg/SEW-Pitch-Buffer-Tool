@@ -38,6 +38,9 @@ DEFAULT_FTP_HOST = '10.54.16.141'
 DEFAULT_FTP_PORT = 21
 DEFAULT_FTP_USER = 'testgroup'
 DEFAULT_FTP_PASS = 'Shdq@cbl2023'
+DEFAULT_CACHE_MAX_AGE_HOURS = 72
+DEFAULT_CACHE_MAX_MB = 1024
+DEFAULT_CACHE_MAX_FILES = 100
 
 _USER_ID_RE = re.compile(r'^\d{8}$')
 _FARM_ID_RE = re.compile(r'^[A-Za-z]\d+$')
@@ -827,6 +830,10 @@ def fetch_hf_legacy(user_id, farm_id, wt_id, time_start, time_end):
                 urllib.parse.quote(fname, safe=''),
             ),
         })
+    try:
+        cleanup_hf_cache(protected_paths={os.path.abspath(r['localPath']) for r in results})
+    except Exception:
+        pass
     return results
 
 
@@ -897,6 +904,11 @@ def fetch_hf_new_hour(user_id, farm_id, wt_id, day_str, hour):
         except Exception:
             cleanup_ok = False
 
+    try:
+        cleanup_hf_cache(protected_paths={os.path.abspath(dst)})
+    except Exception:
+        pass
+
     return [{
         'mode': 'new',
         'farmId': safe_farm,
@@ -926,9 +938,46 @@ def parquet_engine_available():
     return None
 
 
-def list_cached_hf_files():
+def get_hf_cache_policy():
+    """读取 HF 缓存自动清理策略（环境变量可覆写）。"""
+    def _env_float(name, default):
+        try:
+            v = float(os.environ.get(name, default))
+            return max(0.0, v)
+        except (TypeError, ValueError):
+            return float(default)
+
+    def _env_int(name, default):
+        try:
+            v = int(os.environ.get(name, default))
+            return max(0, v)
+        except (TypeError, ValueError):
+            return int(default)
+
+    return {
+        'maxAgeHours': _env_float('HF_CACHE_MAX_AGE_HOURS', DEFAULT_CACHE_MAX_AGE_HOURS),
+        'maxMb': _env_float('HF_CACHE_MAX_MB', DEFAULT_CACHE_MAX_MB),
+        'maxFiles': _env_int('HF_CACHE_MAX_FILES', DEFAULT_CACHE_MAX_FILES),
+    }
+
+
+def _prune_empty_dirs(root):
+    if not os.path.isdir(root):
+        return
+    for name in os.listdir(root):
+        d = os.path.join(root, name)
+        if os.path.isdir(d):
+            try:
+                if not os.listdir(d):
+                    os.rmdir(d)
+            except Exception:
+                pass
+
+
+def list_cached_hf_files(protected_paths=None):
     """列出本地 output/_hf_cache 下已下载的 .parquet 文件。"""
     root = _hf_cache_root()
+    prot = {os.path.abspath(p) for p in (protected_paths or ())}
     items = []
     if not os.path.isdir(root):
         return items
@@ -943,19 +992,190 @@ def list_cached_hf_files():
             if not os.path.isfile(fp):
                 continue
             st = os.stat(fp)
+            ap = os.path.abspath(fp)
             items.append({
                 'farmId': farm_name,
                 'filename': fn,
                 'fileSize': int(st.st_size),
                 'mtime': datetime.datetime.fromtimestamp(st.st_mtime).strftime('%Y-%m-%d %H:%M:%S'),
+                'mtimeTs': float(st.st_mtime),
+                'inUse': ap in prot,
                 'localPath': fp,
                 'downloadUrl': '/api/hf/file/%s/%s' % (
                     urllib.parse.quote(farm_name, safe=''),
                     urllib.parse.quote(fn, safe=''),
                 ),
             })
-    items.sort(key=lambda x: x['mtime'], reverse=True)
+    items.sort(key=lambda x: x['mtimeTs'], reverse=True)
     return items
+
+
+def get_hf_cache_stats(protected_paths=None):
+    items = list_cached_hf_files(protected_paths=protected_paths)
+    return {
+        'files': items,
+        'totalCount': len(items),
+        'totalSize': sum(int(x['fileSize']) for x in items),
+        'policy': get_hf_cache_policy(),
+    }
+
+
+def cleanup_hf_cache(protected_paths=None, max_age_hours=None, max_mb=None, max_files=None):
+    """按保留时长、容量上限与文件数上限自动清理 output/_hf_cache（跳过正在使用的会话文件）。"""
+    pol = get_hf_cache_policy()
+    age_h = pol['maxAgeHours'] if max_age_hours is None else max(0.0, float(max_age_hours))
+    cap_mb = pol['maxMb'] if max_mb is None else max(0.0, float(max_mb))
+    cap_files = pol['maxFiles'] if max_files is None else max(0, int(max_files))
+    cap_bytes = int(cap_mb * 1024 * 1024) if cap_mb > 0 else 0
+
+    root = _hf_cache_root()
+    prot = {os.path.abspath(p) for p in (protected_paths or ())}
+    now = time.time()
+    deleted_cnt = 0
+    freed_bytes = 0
+
+    if not os.path.isdir(root):
+        return {'deletedCount': 0, 'freedBytes': 0, 'keptCount': 0, 'keptSize': 0}
+
+    # 先清理超过 1 小时的残余 .part 临时文件
+    entries = []
+    for farm_name in os.listdir(root):
+        fdir = os.path.join(root, farm_name)
+        if not os.path.isdir(fdir):
+            continue
+        for fn in os.listdir(fdir):
+            fp = os.path.join(fdir, fn)
+            if not os.path.isfile(fp):
+                continue
+            try:
+                st = os.stat(fp)
+            except OSError:
+                continue
+            ap = os.path.abspath(fp)
+            if fn.lower().endswith('.part'):
+                if (now - st.st_mtime) > 3600 and ap not in prot:
+                    try:
+                        os.remove(fp)
+                        deleted_cnt += 1
+                        freed_bytes += int(st.st_size)
+                    except OSError:
+                        pass
+                continue
+            if not fn.lower().endswith('.parquet'):
+                continue
+            entries.append((st.st_mtime, int(st.st_size), ap, ap in prot))
+
+    # 1) 按过期时间清理
+    kept = []
+    for mtime, fsize, ap, is_prot in entries:
+        if not is_prot and age_h > 0 and (now - mtime) > (age_h * 3600.0):
+            try:
+                os.remove(ap)
+                deleted_cnt += 1
+                freed_bytes += fsize
+                continue
+            except OSError:
+                pass
+        kept.append((mtime, fsize, ap, is_prot))
+
+    # 2) 超出数量或容量上限时，按 mtime 从旧到新淘汰非占用文件
+    kept.sort(key=lambda x: x[0])  # oldest first
+    total_cnt = len(kept)
+    total_bytes = sum(x[1] for x in kept)
+    final_kept = []
+    for mtime, fsize, ap, is_prot in kept:
+        over_cnt = cap_files > 0 and total_cnt > cap_files
+        over_size = cap_bytes > 0 and total_bytes > cap_bytes
+        if not is_prot and (over_cnt or over_size):
+            try:
+                os.remove(ap)
+                deleted_cnt += 1
+                freed_bytes += fsize
+                total_cnt -= 1
+                total_bytes -= fsize
+                continue
+            except OSError:
+                pass
+        final_kept.append((mtime, fsize, ap, is_prot))
+
+    _prune_empty_dirs(root)
+    return {
+        'deletedCount': deleted_cnt,
+        'freedBytes': freed_bytes,
+        'keptCount': len(final_kept),
+        'keptSize': sum(x[1] for x in final_kept),
+    }
+
+
+def clear_hf_cache(protected_paths=None, mode='all'):
+    """手动清理 HF 缓存：mode='expired' 仅按策略清过期；mode='all' 清空全部未占用缓存。"""
+    if str(mode or 'all').strip().lower() == 'expired':
+        res = cleanup_hf_cache(protected_paths=protected_paths)
+        return {
+            'mode': 'expired',
+            'deletedCount': res['deletedCount'],
+            'freedBytes': res['freedBytes'],
+            'skippedProtected': 0,
+            'remainingCount': res['keptCount'],
+            'remainingSize': res['keptSize'],
+        }
+
+    root = _hf_cache_root()
+    prot = {os.path.abspath(p) for p in (protected_paths or ())}
+    deleted_cnt = 0
+    freed_bytes = 0
+    skipped_prot = 0
+    rem_cnt = 0
+    rem_bytes = 0
+    if os.path.isdir(root):
+        for farm_name in os.listdir(root):
+            fdir = os.path.join(root, farm_name)
+            if not os.path.isdir(fdir):
+                continue
+            for fn in os.listdir(fdir):
+                fp = os.path.join(fdir, fn)
+                if not os.path.isfile(fp):
+                    continue
+                if not fn.lower().endswith(('.parquet', '.part')):
+                    continue
+                try:
+                    fsize = int(os.path.getsize(fp))
+                except OSError:
+                    fsize = 0
+                ap = os.path.abspath(fp)
+                if ap in prot:
+                    skipped_prot += 1
+                    rem_cnt += 1
+                    rem_bytes += fsize
+                    continue
+                try:
+                    os.remove(fp)
+                    deleted_cnt += 1
+                    freed_bytes += fsize
+                except OSError:
+                    rem_cnt += 1
+                    rem_bytes += fsize
+        _prune_empty_dirs(root)
+    return {
+        'mode': 'all',
+        'deletedCount': deleted_cnt,
+        'freedBytes': freed_bytes,
+        'skippedProtected': skipped_prot,
+        'remainingCount': rem_cnt,
+        'remainingSize': rem_bytes,
+    }
+
+
+def delete_cached_hf_file(farm_id, filename, protected_paths=None):
+    """删除单个已缓存的 HF .parquet 文件（拒绝删除当前打开中的会话文件）。"""
+    target = resolve_cached_hf_file(farm_id, filename)
+    prot = {os.path.abspath(p) for p in (protected_paths or ())}
+    if os.path.abspath(target) in prot:
+        raise HFDataError('该高频文件正在当前绘图工作区中打开，请先关闭该文件后再删除', 409)
+    fsize = int(os.path.getsize(target))
+    os.remove(target)
+    _prune_empty_dirs(_hf_cache_root())
+    return {'deleted': True, 'farmId': farm_id, 'filename': filename, 'freedBytes': fsize}
 
 
 def resolve_cached_hf_file(farm_id, filename):

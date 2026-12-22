@@ -39,14 +39,15 @@
     <div class="pt-popover file-pop" id="fileMenu" hidden></div>
   </div>
   <div class="actions">
-    <label class="btn primary" for="fileInput">📂 打开 Buffer</label>
-    <input type="file" id="fileInput" accept=".sec,.csv" multiple hidden>
+    <label class="btn primary" for="fileInput" title="打开本地 .sec / .csv / .parquet 文件">📂 打开文件</label>
+    <input type="file" id="fileInput" accept=".sec,.csv,.parquet" multiple hidden>
     <button type="button" class="btn" id="btnOnlineBuffer" title="按机型、时间与正/反向关键词在线查询并下载打开 Buffer">🌐 在线 Buffer</button>
-    <button type="button" class="btn" id="btnOnlineHF" title="按工号、风场、机组与时间窗或文件名在线获取高频(HF) .parquet 文件">⚡ 高频文件获取</button>
+    <button type="button" class="btn" id="btnOnlineHF" title="按风场、机组与时间窗或文件名在线获取并自动加载高频(HF) .parquet 数据">⚡ 高频文件获取</button>
     <div class="pop-anchor">
-      <button class="btn" id="btnExport" disabled title="导出原始宽表 / 当前图窗口 CSV / 事件清单 / 诊断报告 / 导出 PNG">💾 导出 ▾</button>
+      <button class="btn" id="btnExport" disabled title="导出原始 .sec / 高频 .parquet / 宽表 CSV / 事件清单 / 诊断报告 / PNG">💾 导出 ▾</button>
       <div class="pt-popover export-pop" id="exportMenu" hidden>
         <div class="pop-title">导出数据与报告</div>
+        <button type="button" class="pop-item" id="btnExpSource">📦 导出原始文件 (.sec / .parquet)</button>
         <button type="button" class="pop-item" id="btnExpRaw">原始解密宽表 CSV (_raw.csv)</button>
         <button type="button" class="pop-item" id="btnExpWin">当前图 / 当前时间窗 CSV</button>
         <button type="button" class="pop-item" id="btnExpEvents">事件与三轴一致性清单 CSV</button>
@@ -425,6 +426,7 @@
   <div class="info-modal-head">
     <h2 class="info-modal-title" id="onlineBufTitle">🌐 在线 Buffer 获取</h2>
     <div class="info-modal-acts">
+      <button type="button" class="btn tiny" id="btnOlClearCache" title="清理在线 Buffer 本地缓存（保留当前打开中的文件；默认 72 小时自动清理）">🧹 清缓存</button>
       <button type="button" class="btn tiny" id="btnOnlineFullscreen" title="切换全屏显示" aria-pressed="false">⛶ 全屏</button>
       <button type="button" class="btn tiny" id="btnCloseOnlineBuf" title="关闭 (Esc)">✕ 关闭</button>
     </div>
@@ -642,18 +644,22 @@
     <!-- Tab 3: 本地缓存 -->
     <div class="hf-pane" id="hfPaneCache">
       <div class="hf-cache-head">
-        <span class="hf-hint">已缓存至 <code>output/_hf_cache/&lt;风场&gt;/</code></span>
-        <button type="button" class="btn tiny" id="btnHfRefreshCache">↻ 刷新</button>
+        <span class="hf-hint" id="hfCacheStats">缓存目录：<code>output/_hf_cache/</code>（支持自动清理）</span>
+        <div class="hf-cache-acts">
+          <button type="button" class="btn tiny" id="btnHfCleanExpired" title="立即按自动清理策略清理过期或超限缓存">🧹 清理过期</button>
+          <button type="button" class="btn tiny hf-btn-danger" id="btnHfClearCache" title="手动清空所有未占用缓存文件">🗑 清空缓存</button>
+          <button type="button" class="btn tiny" id="btnHfRefreshCache">↻ 刷新</button>
+        </div>
       </div>
       <div class="ol-table-wrap hf-cache-wrap">
         <table class="ev-table" id="hfCacheTable">
           <thead>
             <tr>
-              <th style="width:90px">风场</th>
-              <th>文件名</th>
-              <th style="width:100px">大小</th>
-              <th style="width:160px">下载时间</th>
-              <th style="width:92px;text-align:center">操作</th>
+              <th style="width:82px">风场</th>
+              <th>文件名（双击直接绘图）</th>
+              <th style="width:92px">大小</th>
+              <th style="width:146px">下载时间</th>
+              <th style="width:168px;text-align:center">操作</th>
             </tr>
           </thead>
           <tbody></tbody>

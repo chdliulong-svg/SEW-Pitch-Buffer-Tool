@@ -160,14 +160,19 @@ def read_sec_raw(path, map_path=None):
     return columns, meta
 
 
-def read_raw_table(path, map_path=None):
+def read_raw_table(path, map_path=None, mapping_config=None, all_columns=False):
     """
     统一的「原始宽表」读取入口：
       .sec      → read_sec_raw（解密 + 二进制解析）
       *.csv     → csv_source.read_buffer_csv（主控 buffer 解密宽表）
-    两者返回结构一致：(columns, meta)
+      *.parquet → parquet_source.read_parquet_table（高频 HF Parquet）
+    返回结构一致：(columns, meta)
     """
     import csv_source
+    import parquet_source
+    if parquet_source.is_parquet_file(path):
+        return parquet_source.read_parquet_table(
+            path, mapping_config=mapping_config, all_columns=all_columns)
     if csv_source.is_buffer_csv(path):
         return csv_source.read_buffer_csv(path)
     return read_sec_raw(path, map_path)
@@ -331,19 +336,23 @@ class BufferDecoder(object):
 
     # ---------- 主流程 ----------
     def decode(self, path, map_path=None, mapping_config=None, vendor=None):
-        columns, meta = read_raw_table(path, map_path or self.map_path)
-        names = list(columns.keys())
-        n_rows = meta['total_lines']
-
         cfg_arg = mapping_config if mapping_config is not None else self.mapping_config
         cfg = BM.load_mapping_config(cfg_arg)
+        columns, meta = read_raw_table(path, map_path or self.map_path, mapping_config=cfg)
+        names = list(columns.keys())
+        n_rows = meta['total_lines']
         meta['mapping_config'] = cfg.get('name', 'X3')
 
         res = BufferResult()
         res.meta = meta
         res.time_strings = None
 
-        t, strs = self._build_time(columns, n_rows)
+        prebuilt_t = meta.pop('_prebuilt_t', None)
+        prebuilt_strs = meta.pop('_prebuilt_time_strings', None)
+        if prebuilt_t is not None:
+            t, strs = prebuilt_t, prebuilt_strs
+        else:
+            t, strs = self._build_time(columns, n_rows)
         res.t = t
         res.time_strings = strs
         res.frame_index = t
@@ -389,7 +398,10 @@ class BufferDecoder(object):
             if col is None:
                 continue
             v = numerize(col)
-            scale = item.get('scale', 1.0)
+            if meta.get('source') == 'parquet' and 'hf_scale' in item:
+                scale = item.get('hf_scale', 1.0)
+            else:
+                scale = item.get('scale', 1.0)
             if scale and scale != 1.0:
                 v = v * scale
             sig = Sig(key, item['label'], item['unit'],

@@ -1561,7 +1561,16 @@ dialog.online-dialog.is-fullscreen{
   color: var(--text, #0f172a);
 }
 .hf-name-opt { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim, #64748b); cursor: pointer; }
-.hf-cache-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hf-cache-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.hf-cache-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hf-cache-btn-row { display: inline-flex; align-items: center; gap: 4px; justify-content: center; }
+.hf-inuse-tag {
+  display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 99px;
+  font-size: 10px; background: rgba(47, 129, 247, 0.14); color: var(--accent, #2563eb);
+  vertical-align: middle;
+}
+.hf-btn-danger { color: #dc2626; border-color: rgba(220, 38, 38, 0.35); }
+.hf-btn-danger:hover:not(:disabled) { background: rgba(220, 38, 38, 0.1); }
 .hf-cache-wrap { max-height: 300px; border: 1px solid var(--border, #cbd5e1); border-radius: 6px; }
 .hf-results { display: flex; flex-direction: column; gap: 6px; }
 .hf-res-item {
