@@ -698,6 +698,171 @@ async def online_open(req: OnlineOpenReq):
     return JSONResponse(ov)
 
 
+# ============================================================
+# 高频文件（HF）获取（D2X showFarmNums / 完整度 / 旧新双链路 FTP）
+# ============================================================
+class HFFarmsReq(BaseModel):
+    userId: str
+
+
+class HFCompletenessReq(BaseModel):
+    userId: str
+    farmId: str
+    startDate: str
+    endDate: str
+
+
+class HFHoursReq(BaseModel):
+    userId: str
+    farmId: str
+    wtId: str
+    startDate: str
+    endDate: str
+
+
+class HFParseNameReq(BaseModel):
+    text: str
+
+
+class HFFetchReq(BaseModel):
+    userId: str
+    mode: str = 'legacy'          # 'legacy' (10分钟/整小时) | 'new' (整小时新网关)
+    farmId: str = ''
+    wtId: str = ''
+    day: str = ''
+    hour: str = ''
+    rangeIdx: int | None = None   # 0~5 为 10 分钟段，None 为整小时
+    filename: str = ''            # 若填写则按文件名解析参数
+    hours: list[dict] | None = None  # 批量模式：[{"day":"2026-05-15","hour":"12"}, ...]
+
+
+@app.post('/api/hf/farms')
+async def hf_farms(req: HFFarmsReq):
+    import hf_data
+    try:
+        res = await run_in_threadpool(hf_data.fetch_farms, req.userId)
+        res['parquetEngine'] = hf_data.parquet_engine_available()
+        return JSONResponse(res)
+    except hf_data.HFDataError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+@app.post('/api/hf/completeness')
+async def hf_completeness(req: HFCompletenessReq):
+    import hf_data
+    try:
+        res = await run_in_threadpool(
+            hf_data.fetch_completeness, req.userId, req.farmId, req.startDate, req.endDate)
+        return JSONResponse(res)
+    except hf_data.HFDataError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+@app.post('/api/hf/hours')
+async def hf_hours(req: HFHoursReq):
+    import hf_data
+    try:
+        res = await run_in_threadpool(
+            hf_data.fetch_hour_list, req.userId, req.farmId, req.wtId, req.startDate, req.endDate)
+        return JSONResponse(res)
+    except hf_data.HFDataError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+@app.post('/api/hf/parse_name')
+def hf_parse_name(req: HFParseNameReq):
+    import hf_data
+    try:
+        return JSONResponse(hf_data.parse_hf_filename(req.text))
+    except hf_data.HFDataError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+@app.post('/api/hf/fetch')
+async def hf_fetch(req: HFFetchReq):
+    import hf_data
+    mode = 'new' if str(req.mode or '').strip().lower() == 'new' else 'legacy'
+    try:
+        all_files = []
+        errors = []
+        if req.hours:
+            if len(req.hours) > 24:
+                raise hf_data.HFDataError('单次批量下载最多支持 24 个小时文件', 400)
+            for item in req.hours:
+                d_s = str((item or {}).get('day') or '').strip()
+                h_s = str((item or {}).get('hour') or '').strip()
+                if not d_s or h_s == '':
+                    continue
+                try:
+                    if mode == 'new':
+                        got = await run_in_threadpool(
+                            hf_data.fetch_hf_new_hour, req.userId, req.farmId, req.wtId, d_s, h_s)
+                    else:
+                        t_st, t_ed = hf_data.build_time_window(d_s, h_s, None)
+                        got = await run_in_threadpool(
+                            hf_data.fetch_hf_legacy, req.userId, req.farmId, req.wtId, t_st, t_ed)
+                    all_files.extend(got)
+                except hf_data.HFDataError as exc:
+                    errors.append('%s %s时: %s' % (d_s, str(h_s).zfill(2), exc))
+            if not all_files and errors:
+                raise hf_data.HFDataError('；'.join(errors[:3]), 502)
+        elif (req.filename or '').strip():
+            parsed = hf_data.parse_hf_filename(req.filename)
+            if mode == 'new':
+                all_files = await run_in_threadpool(
+                    hf_data.fetch_hf_new_hour,
+                    req.userId, parsed['farmId'], parsed['wtId'], parsed['day'], parsed['hour'])
+            else:
+                all_files = await run_in_threadpool(
+                    hf_data.fetch_hf_legacy,
+                    req.userId, parsed['farmId'], parsed['wtId'], parsed['timeStart'], parsed['timeEnd'])
+        else:
+            if mode == 'new':
+                all_files = await run_in_threadpool(
+                    hf_data.fetch_hf_new_hour,
+                    req.userId, req.farmId, req.wtId, req.day, req.hour)
+            else:
+                t_st, t_ed = hf_data.build_time_window(req.day, req.hour, req.rangeIdx)
+                all_files = await run_in_threadpool(
+                    hf_data.fetch_hf_legacy,
+                    req.userId, req.farmId, req.wtId, t_st, t_ed)
+
+        return JSONResponse({
+            'ok': True,
+            'mode': mode,
+            'files': all_files,
+            'errors': errors,
+            'parquetEngine': hf_data.parquet_engine_available(),
+        })
+    except hf_data.HFDataError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+@app.get('/api/hf/cache')
+def hf_cache_list():
+    import hf_data
+    return JSONResponse({
+        'files': hf_data.list_cached_hf_files(),
+        'parquetEngine': hf_data.parquet_engine_available(),
+    })
+
+
+@app.get('/api/hf/file/{farm_id}/{filename}')
+def hf_download_file(farm_id: str, filename: str):
+    import hf_data
+    try:
+        fpath = hf_data.resolve_cached_hf_file(farm_id, filename)
+    except hf_data.HFDataError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+    ascii_fb = ''.join(ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_' for ch in filename).strip() or 'hf_data.parquet'
+    encoded = urllib.parse.quote(filename, safe='')
+    return FileResponse(
+        fpath,
+        media_type='application/octet-stream',
+        headers={'Content-Disposition': f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{encoded}'},
+    )
+
+
 class ReloadReq(BaseModel):
     mapping: str | None = None
     vendor: str | dict | None = None

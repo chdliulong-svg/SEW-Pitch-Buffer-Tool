@@ -1121,8 +1121,17 @@ function signalKeyField(kind) {
   return kind === 'global' ? 'key' : 'key_template';
 }
 
+function hfKeyField(kind) {
+  return kind === 'global' ? 'hf_key' : 'hf_key_template';
+}
+
 function signalKeyOf(row, kind) {
   const f = signalKeyField(kind);
+  return (row && row[f] != null) ? String(row[f]) : '';
+}
+
+function hfKeyOf(row, kind) {
+  const f = hfKeyField(kind);
   return (row && row[f] != null) ? String(row[f]) : '';
 }
 
@@ -1154,12 +1163,13 @@ function renderSignalTable(cfg, kind, proto, kw) {
   tb.replaceChildren();
 
   const keyField = signalKeyField(kind);
+  const hfField = hfKeyField(kind);
   let shown = 0;
   let n = 0;
 
   list.forEach((row, idx) => {
     if (isProto(row) !== proto) return;
-    if (!matchText(kw, [signalKeyOf(row, kind), row.label, row.unit])) return;
+    if (!matchText(kw, [signalKeyOf(row, kind), hfKeyOf(row, kind), row.label, row.unit])) return;
     n += 1;
     shown += 1;
 
@@ -1189,6 +1199,7 @@ function renderSignalTable(cfg, kind, proto, kw) {
     };
 
     addInput(keyField, kind === 'global' ? '如 In_WindSpeed' : '如 gPitPosEnc1[{ai}]');
+    addInput(hfField, kind === 'global' ? '如 In_WindSpeed' : '如 AI_Pitch_Axis{axis}MotorEncPos');
     addInput('label', '中文名');
     addInput('unit', '如 ° / A');
 
@@ -1265,7 +1276,7 @@ function renderSignalTable(cfg, kind, proto, kw) {
 function migrateLegacyOther(cfg) {
   const legacyKey = Array.isArray(cfg['其他']) ? '其他' : (Array.isArray(cfg.other) ? 'other' : null);
   if (!legacyKey) return false;
-  const keep = ['scale', 'bit_table', 'enum', 'note'];
+  const keep = ['scale', 'hf_scale', 'hf_key', 'hf_key_template', 'bit_table', 'enum', 'note'];
   (cfg[legacyKey] || []).forEach((r) => {
     if (!r || typeof r !== 'object') return;
     const base = {
@@ -1937,8 +1948,8 @@ function bindAddSignal(btnId, kind, proto) {
     };
     if (kind === 'global') row.axis = 0;
     if (!proto) row.in_protocol = false;
-    if (kind === 'global') row.key = '';
-    else row.key_template = '';
+    if (kind === 'global') { row.key = ''; row.hf_key = ''; }
+    else { row.key_template = ''; row.hf_key_template = ''; }
     CS.cfg[listKey].push(row);
     setDirty(true);
     renderForm();
