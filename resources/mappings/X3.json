@@ -5,12 +5,12 @@
   "groups": [
     {
       "id": "setpoint",
-      "label": "给定值",
+      "label": "主控给定值",
       "scope": "axis"
     },
     {
       "id": "ctrl",
-      "label": "控制字",
+      "label": "主控控制字",
       "scope": "axis"
     },
     {
@@ -582,6 +582,7 @@
   "axis_signals": [
     {
       "key_template": "gPitPosEnc1[{ai}]",
+      "hf_key_template": "AI_Pitch_Axis{axis}MotorEncPos",
       "label": "编码器位置",
       "unit": "°",
       "group": "analog",
@@ -589,6 +590,7 @@
     },
     {
       "key_template": "gPitSpeed[{ai}]",
+      "hf_key_template": "AI_Pitch_Blade{axis}ActSpd",
       "label": "变桨实际速度",
       "unit": "°/s",
       "group": "analog",
@@ -596,6 +598,7 @@
     },
     {
       "key_template": "gPitDrvCurrentInv[{ai}]",
+      "hf_key_template": "AI_Pitch_Blade{axis}ActCurrent",
       "label": "变桨驱动电流",
       "unit": "A",
       "group": "analog",
@@ -603,6 +606,7 @@
     },
     {
       "key_template": "gPitch{axis}DCBusVoltage",
+      "hf_key_template": "AI_Pitch_Axis{axis}DCBusVolt",
       "label": "驱动器母线电压",
       "unit": "V",
       "group": "analog",
@@ -610,6 +614,7 @@
     },
     {
       "key_template": "gPitAxisBattVolt[{ai}]",
+      "hf_key_template": "AI_Pitch_Blade{axis}BattVolt",
       "label": "后备电源电压",
       "unit": "V",
       "group": "analog",
@@ -617,6 +622,7 @@
     },
     {
       "key_template": "gAxis{axis}BattCap",
+      "hf_key_template": "AI_Pitch_Axis{axis}BattCap",
       "label": "后备电源容量",
       "unit": "%",
       "group": "analog",
@@ -624,6 +630,7 @@
     },
     {
       "key_template": "grPitLockMotorCurrent[{ai}]",
+      "hf_key_template": "AI_Pitch_LkrCurrent{axis}",
       "label": "叶片电动锁电流",
       "unit": "A",
       "group": "analog",
@@ -631,6 +638,8 @@
     },
     {
       "key_template": "PitBladePosSetVal[{ai}]",
+      "hf_key_template": "AO_Pitch_Blade{axis}PosSetPoint",
+      "hf_scale": 1,
       "label": "目标位置给定",
       "unit": "°",
       "group": "setpoint",
@@ -640,6 +649,8 @@
     },
     {
       "key_template": "PitBladeSpeedSetVal[{ai}]",
+      "hf_key_template": "AO_Pitch_Blade{axis}SpdSetVal",
+      "hf_scale": 1,
       "label": "速度给定",
       "unit": "°/s",
       "group": "setpoint",
@@ -649,6 +660,8 @@
     },
     {
       "key_template": "PitBladeAccSetVal[{ai}]",
+      "hf_key_template": "AO_Pitch_Blade{axis}AccSetVal",
+      "hf_scale": 1,
       "label": "加速度给定",
       "unit": "°/s²",
       "group": "setpoint",
@@ -658,6 +671,7 @@
     },
     {
       "key_template": "gPitMotorTemp[{ai}]",
+      "hf_key_template": "AI_Pitch_Axis{axis}MotorTemp",
       "label": "电机温度",
       "unit": "℃",
       "group": "temp",
@@ -665,6 +679,7 @@
     },
     {
       "key_template": "gPitAxisBoxTemp[{ai}]",
+      "hf_key_template": "AI_Pitch_Axis{axis}AxleBoxTemp",
       "label": "轴柜温度",
       "unit": "℃",
       "group": "temp",
@@ -672,6 +687,7 @@
     },
     {
       "key_template": "gPitBattBoxTemp[{ai}]",
+      "hf_key_template": "AI_Pitch_Blade{axis}BattBoxTemp",
       "label": "电容柜温度",
       "unit": "℃",
       "group": "temp",
@@ -679,6 +695,7 @@
     },
     {
       "key_template": "grPitGravitySensorTemp[{ai}]",
+      "hf_key_template": "grPitGravitySensorTemp{ai}",
       "label": "重力传感器温度",
       "unit": "℃",
       "group": "temp",
@@ -686,6 +703,7 @@
     },
     {
       "key_template": "gPitHubTemp",
+      "hf_key_template": "AI_Pitch_HubTemp",
       "label": "轮毂温度",
       "unit": "℃",
       "group": "temp",
@@ -693,6 +711,7 @@
     },
     {
       "key_template": "grPitAccelerationX_MPU[{ai}]",
+      "hf_key_template": "grPitAccelerationX_MPU{ai}",
       "label": "IMU X轴加速度",
       "unit": "g",
       "group": "imu",
@@ -700,6 +719,7 @@
     },
     {
       "key_template": "grPitAccelerationY_MPU[{ai}]",
+      "hf_key_template": "grPitAccelerationY_MPU{ai}",
       "label": "IMU Y轴加速度",
       "unit": "g",
       "group": "imu",
@@ -707,6 +727,7 @@
     },
     {
       "key_template": "grPitAccelerationZ_MPU[{ai}]",
+      "hf_key_template": "grPitAccelerationZ_MPU{ai}",
       "label": "IMU Z轴加速度",
       "unit": "g",
       "group": "imu",
@@ -714,6 +735,7 @@
     },
     {
       "key_template": "guPit_StatWord[{ai}]",
+      "hf_key_template": "guPit_StatWord{ai}",
       "label": "变桨状态字 Pitch_StatWord",
       "unit": "",
       "group": "state",
@@ -722,6 +744,7 @@
     },
     {
       "key_template": "gPitch{axis}Status1",
+      "hf_key_template": "Pitch{axis}Status1",
       "label": "变桨状态字1 PitchStatus1",
       "unit": "",
       "group": "state",
@@ -731,6 +754,7 @@
     },
     {
       "key_template": "gPitch{axis}Status2",
+      "hf_key_template": "Pitch{axis}Status2",
       "label": "变桨状态字2 PitchStatus2",
       "unit": "",
       "group": "state",
@@ -739,6 +763,7 @@
     },
     {
       "key_template": "gPitch{axis}Status3",
+      "hf_key_template": "Pitch{axis}Status3",
       "label": "变桨状态字3 PitchStatus3",
       "unit": "",
       "group": "state",
@@ -747,6 +772,7 @@
     },
     {
       "key_template": "gsPitchVersion{axis_suffix}",
+      "hf_key_template": "gaiPitchVersion0",
       "label": "变桨版本",
       "unit": "",
       "group": "device",
@@ -754,6 +780,7 @@
     },
     {
       "key_template": "AI_Pitch_Pit{axis}TypeCode",
+      "hf_key_template": "",
       "label": "机型代号",
       "unit": "",
       "group": "device",
@@ -761,6 +788,7 @@
     },
     {
       "key_template": "guPitSwitchDeviceState[{ai}]",
+      "hf_key_template": "guPitSwitchDeviceState{ai}",
       "label": "开关设备状态",
       "unit": "",
       "group": "state",
@@ -769,6 +797,7 @@
     },
     {
       "key_template": "gPitchPitCtrlWord1[{ai}]",
+      "hf_key_template": "gPitchPitCtrlWord1{ai}",
       "label": "变桨控制字1",
       "unit": "",
       "group": "ctrl",
@@ -777,6 +806,7 @@
     },
     {
       "key_template": "gPitchCtrlWord2",
+      "hf_key_template": "gPitchCtrlWord2",
       "label": "变桨控制字2",
       "unit": "",
       "group": "ctrl",
@@ -785,6 +815,7 @@
     },
     {
       "key_template": "gPitchPitCtrlWord3[{ai}]",
+      "hf_key_template": "",
       "label": "变桨控制字3",
       "unit": "",
       "group": "ctrl",
@@ -793,6 +824,7 @@
     },
     {
       "key_template": "grPitMotPow[{ai}]",
+      "hf_key_template": "grPitMotPow{ai}",
       "label": "电机发电功率",
       "unit": "W",
       "group": "other",
@@ -802,6 +834,7 @@
     },
     {
       "key_template": "grPitMotPowAvg[{ai}]",
+      "hf_key_template": "grPitMotPowAvg{ai}",
       "label": "电机平均功率",
       "unit": "W",
       "group": "other",
@@ -811,6 +844,7 @@
     },
     {
       "key_template": "grPitMotPowAvg10min[{ai}]",
+      "hf_key_template": "grPitMotPowAvg10min{ai}",
       "label": "电机10min平均功率",
       "unit": "W",
       "group": "other",
@@ -820,6 +854,7 @@
     },
     {
       "key_template": "gbPitCanOpenOk[{ai}]",
+      "hf_key_template": "DI_Pitch_Slave{axis}ModOk",
       "label": "CANopen 通讯正常",
       "unit": "",
       "group": "other",
@@ -829,6 +864,7 @@
     },
     {
       "key_template": "gPitchAntiWTBladePosSetVal[{ai}]",
+      "hf_key_template": "",
       "label": "抗涡激叶片位置设定值",
       "unit": "°",
       "group": "other",
@@ -838,6 +874,7 @@
     },
     {
       "key_template": "CI_AlgPitPos{axis}",
+      "hf_key_template": "",
       "label": "算法桨距角反馈",
       "unit": "rad",
       "group": "other",
@@ -847,6 +884,7 @@
     },
     {
       "key_template": "CO_AlgPitPosDem{axis}",
+      "hf_key_template": "",
       "label": "算法桨距角给定",
       "unit": "rad",
       "group": "other",
@@ -856,6 +894,7 @@
     },
     {
       "key_template": "grPitch{axis}BatTestModeInvDay",
+      "hf_key_template": "AI_Pitch_BatTestInterTimeCount",
       "label": "备电测试间隔天数",
       "unit": "天",
       "group": "other",
@@ -865,6 +904,7 @@
     },
     {
       "key_template": "grPitch{axis}BatCapInvDay",
+      "hf_key_template": "",
       "label": "备电电容检测间隔天数",
       "unit": "天",
       "group": "other",
@@ -874,6 +914,7 @@
     },
     {
       "key_template": "grPitDrvCurrentStdVal[{ai}]",
+      "hf_key_template": "grPitDrvCurrentStdVal{ai}",
       "label": "驱动电流标准值",
       "unit": "A",
       "group": "other",
@@ -883,6 +924,7 @@
     },
     {
       "key_template": "grPitDrvCurrentWarmValue[{ai}]",
+      "hf_key_template": "grPitDrvCurrentWarmValue{ai}",
       "label": "驱动电流预警值",
       "unit": "A",
       "group": "other",
@@ -892,6 +934,7 @@
     },
     {
       "key_template": "grPitDrvCurrentPTPWarnValue[{ai}]",
+      "hf_key_template": "grPitDrvCurrentPTPWarnValue{ai}",
       "label": "驱动电流峰峰值预警值",
       "unit": "A",
       "group": "other",
@@ -901,6 +944,7 @@
     },
     {
       "key_template": "grPitDrvCurrentPTPValue[{ai}]",
+      "hf_key_template": "grPitDrvCurrentPTPValue{ai}",
       "label": "驱动电流峰峰值",
       "unit": "A",
       "group": "other",
@@ -910,6 +954,7 @@
     },
     {
       "key_template": "grPitchDrvCurrentNotch[{ai}]",
+      "hf_key_template": "grPitchDrvCurrentNotch{ai}",
       "label": "驱动电流陷波值",
       "unit": "A",
       "group": "other",
@@ -922,23 +967,33 @@
     "1": {
       "l": "gDriverErrWord1_L",
       "h": "gDriverErrWord1_H",
-      "w32": "gDriverErrorWord1"
+      "w32": "gDriverErrorWord1",
+      "hf_l": "gDriverErrWord1_L",
+      "hf_h": "gDriverErrWord1_H",
+      "hf_w32": "AI_Pitch_Axis1DriverErrorWord"
     },
     "2": {
       "l": "gDriverErrWord2_L",
       "h": "gDriverErrWord2_H",
-      "w32": "gDriverErrorWord2"
+      "w32": "gDriverErrorWord2",
+      "hf_l": "gDriverErrWord2_L",
+      "hf_h": "gDriverErrWord2_H",
+      "hf_w32": "AI_Pitch_Axis2DriverErrorWord"
     },
     "3": {
       "l": "gDriverErrWord3_L",
       "h": "gDriverErrWord3_H",
-      "w32": "gDriverErrorWord3"
+      "w32": "gDriverErrorWord3",
+      "hf_l": "gDriverErrWord3_L",
+      "hf_h": "gDriverErrWord3_H",
+      "hf_w32": "AI_Pitch_Axis3DriverErrorWord"
     }
   },
   "global_signals": [
     {
       "axis": 0,
       "key": "In_WindSpeed",
+      "hf_key": "In_WindSpeed",
       "label": "风速",
       "unit": "m/s",
       "group": "other",
@@ -949,6 +1004,7 @@
     {
       "axis": 0,
       "key": "Grid_ActivePower",
+      "hf_key": "Grid_ActivePower",
       "label": "功率",
       "unit": "kW",
       "group": "other",
@@ -959,6 +1015,7 @@
     {
       "axis": 0,
       "key": "OpCtrl_SystemState",
+      "hf_key": "OpCtrl_SystemState",
       "label": "MainLoop",
       "unit": "",
       "group": "other",
@@ -969,6 +1026,7 @@
     {
       "axis": 0,
       "key": "gStopModePitchTartetPos",
+      "hf_key": "gStopModePitchTartetPos",
       "label": "停机模式变桨目标位置",
       "unit": "°",
       "group": "other",
@@ -979,6 +1037,7 @@
     {
       "axis": 0,
       "key": "CI_AlgSpeConPitLim",
+      "hf_key": "OpCtrl_AlgSpdContrPitLimit",
       "label": "限速变桨角",
       "unit": "rad",
       "group": "other",
@@ -989,6 +1048,7 @@
     {
       "axis": 0,
       "key": "CI_AlgMinPitAng",
+      "hf_key": "",
       "label": "算法最小桨距角",
       "unit": "rad",
       "group": "other",
@@ -999,6 +1059,7 @@
     {
       "axis": 0,
       "key": "S_ActMinPitAng",
+      "hf_key": "",
       "label": "实际最小桨距角",
       "unit": "rad",
       "group": "other",
@@ -1009,6 +1070,7 @@
     {
       "axis": 0,
       "key": "D_StaPitAng",
+      "hf_key": "",
       "label": "停机桨距角",
       "unit": "rad",
       "group": "other",
@@ -1019,6 +1081,7 @@
     {
       "axis": 0,
       "key": "gbPitResistOverTempReduct",
+      "hf_key": "gbPitResistOverTempReduct",
       "label": "泄放电阻过温降容",
       "unit": "",
       "group": "other",
@@ -1029,6 +1092,7 @@
     {
       "axis": 0,
       "key": "gbPitResistOverPowReduct",
+      "hf_key": "gbPitResistOverPowReduct",
       "label": "泄放电阻过功率降容",
       "unit": "",
       "group": "other",
@@ -1039,6 +1103,7 @@
     {
       "axis": 0,
       "key": "gbPitResistProtectMode",
+      "hf_key": "gbPitResistProtectMode",
       "label": "泄放电阻保护模式",
       "unit": "",
       "group": "other",

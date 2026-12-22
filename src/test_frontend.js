@@ -476,8 +476,8 @@ function colVsHead(src, tableId) {
 }
 const sigTables = ['tblAxisProto', 'tblAxisNonProto', 'tblGlobProto', 'tblGlobNonProto'];
 const sigCols = sigTables.map((t) => colVsHead(cfgHtmlSrc, t));
-chk('四张信号子表 colgroup 宽度数与表头数一致（均为 8 列）',
-    sigCols.every((c) => c.cols === 8 && c.heads === 8),
+chk('四张信号子表 colgroup 宽度数与表头数一致（均为 9 列：含 Buffer 与 高频配置）',
+    sigCols.every((c) => c.cols === 9 && c.heads === 9),
     sigCols.map((c, i) => `${sigTables[i]} ${c.cols}/${c.heads}`).join(', '));
 chk('分轴信号 / 主控信号两张卡片，各含协议与非协议子表',
     /分轴信号 <span class="cfg-sub">axis_signals<\/span>/.test(cfgHtmlSrc)
