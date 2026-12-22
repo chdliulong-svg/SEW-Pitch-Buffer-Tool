@@ -22,6 +22,7 @@ import datetime
 import ftplib
 import http.client
 import json
+import logging
 import os
 import re
 import time
@@ -46,6 +47,33 @@ _HF_HOUR_RE = re.compile(r'(F\d+)(H\d+)_(\d{4})(\d{2})(\d{2})_(\d{2})', re.IGNOR
 # 空边界占位文件名: F278H07_.parquet
 _HF_EMPTY_PLACEHOLDER_RE = re.compile(r'^[A-Za-z0-9]+_\.parquet$', re.IGNORECASE)
 _DAY_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+_logger = logging.getLogger(__name__)
+
+
+def _format_error_snippet(raw_bytes, limit=300):
+    text = (raw_bytes or b'')[:1024].decode('utf-8', errors='replace').strip()
+    if not text:
+        return ''
+    if '<html' in text.lower() or '<body' in text.lower() or '<title' in text.lower():
+        text = re.sub(r'(?is)<(script|style)\b[^>]*>.*?</\1>', ' ', text)
+        text = re.sub(r'(?s)<[^>]+>', ' ', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    if len(text) > limit:
+        text = text[:limit] + '…'
+    return text
+
+
+def _safe_log_payload(payload):
+    if not isinstance(payload, dict):
+        return payload
+    out = {}
+    for k, v in payload.items():
+        lk = str(k).lower()
+        if any(s in lk for s in ('pass', 'secret', 'token', 'key')):
+            out[k] = '***'
+        else:
+            out[k] = v
+    return out
 
 
 class HFDataError(RuntimeError):
@@ -135,12 +163,12 @@ def _d2x_request(method, endpoint, payload=None, double_encode=False, timeout=30
     if payload is not None:
         if double_encode:
             # 严格还原 SignalAgent: json_data = json.dumps(data); requests.post(url, json=json_data)
-            inner = json.dumps(payload, ensure_ascii=False)
-            body_text = json.dumps(inner, ensure_ascii=False)
+            inner = json.dumps(payload)
+            body_text = json.dumps(inner)
         else:
             body_text = json.dumps(payload, ensure_ascii=False)
         body_bytes = body_text.encode('utf-8')
-        headers['Content-Type'] = 'application/json; charset=utf-8'
+        headers['Content-Type'] = 'application/json'
         headers['Content-Length'] = str(len(body_bytes))
 
     conn_cls = http.client.HTTPSConnection if u.scheme == 'https' else http.client.HTTPConnection
@@ -158,9 +186,22 @@ def _d2x_request(method, endpoint, payload=None, double_encode=False, timeout=30
         conn.close()
 
     if resp.status >= 400:
-        snippet = raw[:200].decode('utf-8', errors='replace').strip()
+        snippet = _format_error_snippet(raw)
+        _logger.warning(
+            'D2X %s %s 返回 HTTP %d (double_encode=%s, payload=%s): %s',
+            method.upper(), full_path, resp.status, double_encode,
+            _safe_log_payload(payload), snippet or '<empty>',
+        )
         if resp.status == 500 and endpoint.lstrip('/') == 'parseHadoopToLocal':
-            raise HFDataError('未获取到高频文件（D2X 返回 HTTP 500）', 502)
+            if not snippet:
+                raise HFDataError(
+                    '该时段在旧链路无高频数据（D2X 返回 HTTP 500 空错误体）。请先用「↻ 查机组 / 🔎 查询可用小时」确认有数据日期，或使用「新链路 (整时推荐)」重试',
+                    404,
+                )
+            raise HFDataError(
+                '旧链路未获取到高频文件（D2X HTTP 500: %s）。请先确认该时段有数据，或使用「新链路 (整时推荐)」重试' % snippet,
+                502,
+            )
         raise HFDataError(
             'D2X 接口返回 HTTP %d%s' % (resp.status, (': ' + snippet) if snippet else ''),
             502,
@@ -248,6 +289,97 @@ def fetch_farms(user_id):
     return {'userId': uid, 'farms': farms, 'total': len(farms)}
 
 
+def _norm_wt_token(val, farm_id=''):
+    """将完整度接口中的机组键/值归一化为 3 位数字字符串；非机组标识返回 None。"""
+    s = str(val or '').strip()
+    if not s or _DAY_RE.match(s[:10]):
+        return None
+    if farm_id and s.upper() == str(farm_id).upper():
+        return None
+    if s.lower() in ('temp', 'items', 'data', 'total', 'count', 'date', 'day', 'hours', 'wt', 'wt_id', 'turbine', 'farm_id'):
+        return None
+    if re.match(r'^F\d+H(\d+)$', s, re.IGNORECASE):
+        s = re.match(r'^F\d+H(\d+)$', s, re.IGNORECASE).group(1)
+    elif s.upper().startswith('H') and s[1:].isdigit():
+        s = s[1:]
+    if s.isdigit():
+        num = int(s)
+        if 1 <= num <= 9999:
+            return str(num).zfill(3)
+    return None
+
+
+def _extract_completeness_summary(merged, farm_id=''):
+    """兼容多种 getHighFrequencyCompleteness 返回结构，提取机组列表与可用日期。"""
+    turbines = set()
+    days = set()
+    by_turbine = {}
+
+    def _add_pair(wt_raw, day_raw):
+        wt = _norm_wt_token(wt_raw, farm_id)
+        ds = str(day_raw or '').strip()[:10]
+        if wt:
+            turbines.add(wt)
+        if _DAY_RE.match(ds):
+            days.add(ds)
+        if wt and _DAY_RE.match(ds):
+            by_turbine.setdefault(wt, set()).add(ds)
+
+    def _walk(node, ctx_wt=None, ctx_day=None):
+        if isinstance(node, dict):
+            for k, v in node.items():
+                ks = str(k or '').strip()
+                if _DAY_RE.match(ks[:10]):
+                    d = ks[:10]
+                    days.add(d)
+                    if isinstance(v, (list, tuple, set)):
+                        for item in v:
+                            if isinstance(item, dict):
+                                _walk(item, ctx_wt, d)
+                            else:
+                                _add_pair(item, d)
+                    elif isinstance(v, dict):
+                        _walk(v, ctx_wt, d)
+                else:
+                    wt = _norm_wt_token(ks, farm_id)
+                    if wt:
+                        # 仅当值非空且不是明确 False/0 时视为该机组存在
+                        if v not in (False, None, 0, '0', [], {}):
+                            turbines.add(wt)
+                            if ctx_day:
+                                by_turbine.setdefault(wt, set()).add(ctx_day)
+                        if isinstance(v, (list, tuple, set, dict)):
+                            _walk(v, wt, ctx_day)
+                    elif isinstance(v, (list, tuple, set, dict)):
+                        _walk(v, ctx_wt, ctx_day)
+        elif isinstance(node, (list, tuple, set)):
+            for item in node:
+                if isinstance(item, dict):
+                    w = item.get('wt_id') or item.get('wtId') or item.get('turbine') or item.get('wt') or ctx_wt
+                    d = item.get('day') or item.get('date') or ctx_day
+                    if isinstance(d, list):
+                        for d1 in d:
+                            _add_pair(w, d1)
+                    else:
+                        _add_pair(w, d)
+                elif isinstance(item, (str, int)):
+                    s = str(item).strip()
+                    if _DAY_RE.match(s[:10]):
+                        _add_pair(ctx_wt, s[:10])
+                    else:
+                        _add_pair(s, ctx_day)
+
+    _walk(merged)
+    wt_sorted = sorted(turbines, key=lambda x: (0, int(x)) if x.isdigit() else (1, x))
+    day_sorted = sorted(days)
+    return {
+        'turbines': wt_sorted,
+        'days': day_sorted,
+        'latestDay': day_sorted[-1] if day_sorted else '',
+        'byTurbine': {k: sorted(vs) for k, vs in sorted(by_turbine.items())},
+    }
+
+
 def fetch_completeness(user_id, farm_id, start_date, end_date):
     """POST /getHighFrequencyCompleteness 按 ≤180 天自动分段查询可用日期/机组。"""
     uid = validate_user_id(user_id)
@@ -274,7 +406,10 @@ def fetch_completeness(user_id, farm_id, start_date, end_date):
             for k, v in inner.items():
                 if isinstance(v, list):
                     prev = merged.get(k, [])
-                    merged[k] = sorted(set(prev) | {str(x) for x in v})
+                    if all(isinstance(x, (str, int, float)) for x in v) and all(isinstance(x, (str, int, float)) for x in prev):
+                        merged[k] = sorted(set(prev) | {str(x) for x in v})
+                    else:
+                        merged[k] = list(prev) + list(v)
                 elif isinstance(v, dict):
                     sub = merged.setdefault(k, {})
                     if isinstance(sub, dict):
@@ -285,7 +420,17 @@ def fetch_completeness(user_id, farm_id, start_date, end_date):
             merged.setdefault('items', []).extend(inner)
         cur = chunk_end + datetime.timedelta(days=1)
 
-    return {'farmId': fid, 'startDate': d_start.isoformat(), 'endDate': d_end.isoformat(), 'data': merged}
+    summary = _extract_completeness_summary(merged, fid)
+    return {
+        'farmId': fid,
+        'startDate': d_start.isoformat(),
+        'endDate': d_end.isoformat(),
+        'turbines': summary['turbines'],
+        'days': summary['days'],
+        'latestDay': summary['latestDay'],
+        'byTurbine': summary['byTurbine'],
+        'data': merged,
+    }
 
 
 def _extract_hours_from_payload(raw):
@@ -692,9 +837,13 @@ def fetch_hf_new_hour(user_id, farm_id, wt_id, day_str, hour):
     fid = normalize_farm_id(farm_id)
     wid = normalize_wt_id(wt_id)
     d = _parse_day(day_str, '日期')
-    hh = str(int(hour)).zfill(2)
-    if not (0 <= int(hh) <= 23):
+    try:
+        hh_int = int(hour)
+    except (TypeError, ValueError) as exc:
+        raise HFDataError('小时无效: %r' % (hour,), 400) from exc
+    if not (0 <= hh_int <= 23):
         raise HFDataError('小时需在 0~23 之间', 400)
+    hh = str(hh_int).zfill(2)
     cfg = _cfg()
 
     payload = {
@@ -714,7 +863,10 @@ def fetch_hf_new_hour(user_id, farm_id, wt_id, day_str, hour):
         raise HFDataError('新链路响应格式异常', 502)
 
     ftp_host = str(inner.get('ftp_host') or '').strip()
-    ftp_port = int(inner.get('ftp_port') or 21)
+    try:
+        ftp_port = int(inner.get('ftp_port') or 21)
+    except (TypeError, ValueError) as exc:
+        raise HFDataError('新链路返回的 FTP 端口无效: %r' % (inner.get('ftp_port'),), 502) from exc
     ftp_user = str(inner.get('ftp_user') or '').strip()
     ftp_pass = str(inner.get('ftp_pass') or '')
     ftp_path = str(inner.get('ftp_path') or '').strip()
