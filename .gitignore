@@ -20,10 +20,6 @@ __pycache__/
 output/
 *.log
 
-# ---------- /config 页面保存后生成的用户覆盖配置（本机数据，不入库） ----------
-resources/bit_tables.json
-resources/vendor_faults.json
-
 # ---------- 本机路径与私密配置 ----------
 .python-path
 .env
