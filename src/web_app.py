@@ -266,6 +266,28 @@ def _sweep_orphan_uploads(active_paths, max_age=SESSION_TTL):
             pass
 
 
+def _active_session_paths():
+    with SESSIONS_LOCK:
+        return {
+            os.path.abspath(v['path'])
+            for v in SESSIONS.values()
+            if v.get('path')
+        }
+
+
+def _sweep_download_caches(active_paths):
+    try:
+        import hf_data
+        hf_data.cleanup_hf_cache(protected_paths=active_paths)
+    except Exception:
+        pass
+    try:
+        import online_buffer
+        online_buffer.cleanup_online_cache(protected_paths=active_paths)
+    except Exception:
+        pass
+
+
 def _cleanup_sessions_locked():
     global _LAST_SWEEP
     now = time.time()
@@ -288,10 +310,12 @@ def _cleanup_sessions_locked():
     if now - _LAST_SWEEP >= _SWEEP_INTERVAL:
         _LAST_SWEEP = now
         _sweep_orphan_uploads(active_paths, max_age=SESSION_TTL)
+        _sweep_download_caches(active_paths)
 
 
-# 服务启动时清理上次遗留的 _uploads 孤儿文件
+# 服务启动时清理上次遗留的 _uploads 孤儿文件及过期下载缓存
 _sweep_orphan_uploads(set(), max_age=0)
+_sweep_download_caches(set())
 
 
 def _get_session(sid):
@@ -569,8 +593,8 @@ def _overview(res, sid, name):
 async def upload(file: UploadFile = File(...), mapping: str | None = Form(None)):
     name = file.filename or 'upload.sec'
     low = name.lower()
-    if not low.endswith(('.sec', '.csv')):
-        raise HTTPException(400, '请上传 .sec 文件或主控 buffer 解密 CSV')
+    if not low.endswith(('.sec', '.csv', '.parquet')):
+        raise HTTPException(400, '请上传 .sec、主控 buffer 解密 .csv 或高频 .parquet 文件')
 
     sid_tmp = uuid.uuid4().hex[:8]
     safe = ''.join(c for c in name if c.isalnum() or c in '._-')[:80]
@@ -665,6 +689,29 @@ async def online_query(req: OnlineQueryReq):
         return JSONResponse(res)
     except online_buffer.OnlineBufferError as exc:
         raise HTTPException(exc.status_code, str(exc))
+
+
+@app.get('/api/online/cache')
+def online_cache_status():
+    import online_buffer
+    prot = _active_session_paths()
+    return JSONResponse(online_buffer.get_online_cache_stats(protected_paths=prot))
+
+
+class CacheClearReq(BaseModel):
+    mode: str = 'all'       # 'all' | 'expired'
+    farmId: str = ''
+    filename: str = ''
+
+
+@app.post('/api/online/cache/clear')
+def online_cache_clear(req: CacheClearReq | None = None):
+    import online_buffer
+    prot = _active_session_paths()
+    mode = req.mode if req is not None else 'all'
+    res = online_buffer.clear_online_cache(protected_paths=prot, mode=mode)
+    res['stats'] = online_buffer.get_online_cache_stats(protected_paths=prot)
+    return JSONResponse(res)
 
 
 @app.post('/api/online/open')
@@ -851,13 +898,58 @@ async def hf_fetch(req: HFFetchReq):
         raise HTTPException(502, '获取高频文件异常: %s' % exc)
 
 
+class HFOpenReq(BaseModel):
+    farmId: str
+    filename: str
+    mapping: str | None = None
+
+
+@app.post('/api/hf/open')
+async def hf_open_cached(req: HFOpenReq):
+    """解码已缓存的 HF .parquet 文件并注册为绘图会话。"""
+    import hf_data
+    try:
+        fpath = hf_data.resolve_cached_hf_file(req.farmId, req.filename)
+    except hf_data.HFDataError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+    sid, res = await run_in_threadpool(
+        _decode_and_register, fpath, req.filename, mapping_config=req.mapping)
+    ov = _overview(res, sid, req.filename)
+    ov['hfSource'] = {
+        'farmId': req.farmId,
+        'filename': req.filename,
+        'fileSize': int(os.path.getsize(fpath)),
+        'downloadUrl': '/api/hf/file/%s/%s' % (
+            urllib.parse.quote(req.farmId, safe=''),
+            urllib.parse.quote(req.filename, safe=''),
+        ),
+    }
+    return JSONResponse(ov)
+
+
 @app.get('/api/hf/cache')
 def hf_cache_list():
     import hf_data
-    return JSONResponse({
-        'files': hf_data.list_cached_hf_files(),
-        'parquetEngine': hf_data.parquet_engine_available(),
-    })
+    prot = _active_session_paths()
+    stats = hf_data.get_hf_cache_stats(protected_paths=prot)
+    stats['parquetEngine'] = hf_data.parquet_engine_available()
+    return JSONResponse(stats)
+
+
+@app.post('/api/hf/cache/clear')
+def hf_cache_clear(req: CacheClearReq | None = None):
+    import hf_data
+    prot = _active_session_paths()
+    try:
+        if req is not None and (req.farmId or '').strip() and (req.filename or '').strip():
+            res = hf_data.delete_cached_hf_file(req.farmId.strip(), req.filename.strip(), protected_paths=prot)
+        else:
+            mode = req.mode if req is not None else 'all'
+            res = hf_data.clear_hf_cache(protected_paths=prot, mode=mode)
+    except hf_data.HFDataError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+    res['stats'] = hf_data.get_hf_cache_stats(protected_paths=prot)
+    return JSONResponse(res)
 
 
 @app.get('/api/hf/file/{farm_id}/{filename}')
@@ -1482,14 +1574,25 @@ def _get_raw_channel_sig(res, s_dict, key):
     if not ch_name:
         return None
     raw_cache = s_dict.get('_raw_columns')
-    if raw_cache is None:
-        p = s_dict.get('path')
-        if not p or not os.path.isfile(p):
-            return None
-        cols, _meta = read_raw_table(p)
-        raw_cache = cols
-        s_dict['_raw_columns'] = raw_cache
-    arr = raw_cache.get(ch_name)
+    p = s_dict.get('path')
+    import parquet_source
+    if p and parquet_source.is_parquet_file(p):
+        if raw_cache is None:
+            raw_cache = {}
+            s_dict['_raw_columns'] = raw_cache
+        arr = raw_cache.get(ch_name)
+        if arr is None and os.path.isfile(p):
+            arr = parquet_source.read_parquet_single_column(p, ch_name)
+            if arr is not None:
+                raw_cache[ch_name] = arr
+    else:
+        if raw_cache is None:
+            if not p or not os.path.isfile(p):
+                return None
+            cols, _meta = read_raw_table(p)
+            raw_cache = cols
+            s_dict['_raw_columns'] = raw_cache
+        arr = raw_cache.get(ch_name)
     if arr is None:
         return None
     from buffer_decoder import Sig
@@ -1812,6 +1915,42 @@ def snapshot(sid: str, t: float | None = None):
     })
 
 
+def _strip_source_ext(name):
+    s = str(name or '')
+    low = s.lower()
+    for ext in ('.parquet', '.sec', '.csv'):
+        if low.endswith(ext):
+            return s[:-len(ext)]
+    return s
+
+
+def _attachment_headers(filename, fallback='download.bin'):
+    ascii_fb = ''.join(
+        ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_'
+        for ch in (filename or '')
+    ).strip() or fallback
+    encoded = urllib.parse.quote(filename or fallback, safe='')
+    return {'Content-Disposition': f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{encoded}'}
+
+
+# ============================================================
+# 导出原始源文件 (.sec / .parquet / .csv)
+# ============================================================
+@app.get('/api/export/source/{sid}')
+def export_source_file(sid: str):
+    """导出当前会话对应的原始文件（.sec / .parquet / .csv）"""
+    s = _get_session(sid)
+    p = s.get('path')
+    if not p or not os.path.isfile(p):
+        raise HTTPException(404, '原始文件已不可用（可能已被清理）')
+    orig_name = s.get('name') or os.path.basename(p)
+    return FileResponse(
+        p,
+        media_type='application/octet-stream',
+        headers=_attachment_headers(orig_name, fallback='source_data.bin'),
+    )
+
+
 # ============================================================
 # 导出解密后的原始宽表 CSV（分块加速）
 # ============================================================
@@ -1821,6 +1960,17 @@ def export_csv(sid: str):
     p = s.get('path')
     if not p or not os.path.isfile(p):
         raise HTTPException(404, '原始文件已不可用')
+    base = _strip_source_ext(s['name'])
+    fname = '%s_raw.csv' % base
+
+    import parquet_source
+    if parquet_source.is_parquet_file(p):
+        return StreamingResponse(
+            parquet_source.iter_parquet_csv_chunks(p, batch_size=512),
+            media_type='text/csv; charset=utf-8',
+            headers=_attachment_headers(fname, fallback='export_raw.csv'),
+        )
+
     columns, meta = read_raw_table(p)
     col_names = list(columns.keys())
     codes = meta.get('codes', {})
@@ -1883,18 +2033,11 @@ def export_csv(sid: str):
                     col_chunks.append(['%.6g' % x if isfinite(x) else '' for x in sl.tolist()])
             yield '\n'.join(','.join(row) for row in zip(*col_chunks)) + '\n'
 
-    _low = s['name'].lower()
-    base = s['name'][:-4] if _low.endswith(('.sec', '.csv')) else s['name']
+    base = _strip_source_ext(s['name'])
     fname = '%s_raw.csv' % base
-    ascii_fallback = ''.join(
-        ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_'
-        for ch in fname
-    ).strip() or 'export_raw.csv'
-    encoded_fname = urllib.parse.quote(fname, safe='')
-    content_disp = f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded_fname}'
     return StreamingResponse(
         gen(), media_type='text/csv; charset=utf-8',
-        headers={'Content-Disposition': content_disp})
+        headers=_attachment_headers(fname, fallback='export_raw.csv'))
 
 
 # ============================================================
@@ -1959,13 +2102,11 @@ def export_window_csv(req: ExportWindowReq):
                     row.append('')
             yield ','.join(_csv_cell(x) for x in row) + '\n'
 
-    base = s['name'][:-4] if s['name'].lower().endswith(('.sec', '.csv')) else s['name']
+    base = _strip_source_ext(s['name'])
     fname = '%s_window.csv' % base
-    ascii_fb = ''.join(ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_' for ch in fname).strip() or 'window.csv'
-    encoded = urllib.parse.quote(fname, safe='')
     return StreamingResponse(
         gen(), media_type='text/csv; charset=utf-8',
-        headers={'Content-Disposition': f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{encoded}'})
+        headers=_attachment_headers(fname, fallback='window.csv'))
 
 
 def _build_split_event_rows(res, include_checks=True):
@@ -2065,13 +2206,11 @@ def export_events_csv(sid: str):
                 '；'.join(r['cmp']),
             ]) + '\n'
 
-    base = s['name'][:-4] if s['name'].lower().endswith(('.sec', '.csv')) else s['name']
+    base = _strip_source_ext(s['name'])
     fname = '%s_events.csv' % base
-    ascii_fb = ''.join(ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_' for ch in fname).strip() or 'events.csv'
-    encoded = urllib.parse.quote(fname, safe='')
     return StreamingResponse(
         gen(), media_type='text/csv; charset=utf-8',
-        headers={'Content-Disposition': f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{encoded}'})
+        headers=_attachment_headers(fname, fallback='events.csv'))
 
 
 @app.get('/api/report/{sid}', response_class=HTMLResponse)
@@ -2209,13 +2348,11 @@ def export_html_report(sid: str):
 <table><thead><tr><th>时间</th><th>类型</th><th>轴1</th><th>轴2</th><th>轴3</th><th>主控</th></tr></thead><tbody>{''.join(ev_rows) if ev_rows else '<tr><td colspan="6">无事件记录</td></tr>'}</tbody></table>
 </body></html>'''
 
-    base = s['name'][:-4] if s['name'].lower().endswith(('.sec', '.csv')) else s['name']
+    base = _strip_source_ext(s['name'])
     fname = '%s_report.html' % base
-    ascii_fb = ''.join(ch if (32 <= ord(ch) < 127 and ch not in '"\\\r\n;') else '_' for ch in fname).strip() or 'report.html'
-    encoded = urllib.parse.quote(fname, safe='')
     return HTMLResponse(
         content=report_html,
-        headers={'Content-Disposition': f'attachment; filename="{ascii_fb}"; filename*=UTF-8\'\'{encoded}'})
+        headers=_attachment_headers(fname, fallback='report.html'))
 
 
 # ============================================================
@@ -2226,9 +2363,21 @@ def list_unmapped_channels(sid: str):
     """列出当前文件中尚未映射到信号树的原始数值通道"""
     s = _get_session(sid)
     res = s['result']
+    p = s.get('path')
+    import parquet_source
+    if p and parquet_source.is_parquet_file(p):
+        if not os.path.isfile(p):
+            raise HTTPException(404, '原始高频文件已不可用')
+        meta = res.meta or {}
+        unmapped = parquet_source.list_parquet_unmapped(
+            p,
+            mapped_parquet_cols=meta.get('hf_mapped_columns'),
+            time_column=meta.get('time_column'),
+        )
+        return {'total': len(unmapped), 'channels': unmapped}
+
     raw_cache = s.get('_raw_columns')
     if raw_cache is None:
-        p = s.get('path')
         if not p or not os.path.isfile(p):
             raise HTTPException(404, '原始文件已不可用')
         cols, _meta = read_raw_table(p)
@@ -2298,15 +2447,27 @@ def preview_unmapped_channel(sid: str, name: str, points: int = 200):
     s = _get_session(sid)
     res = s['result']
     raw_cache = s.get('_raw_columns')
-    if raw_cache is None:
-        p = s.get('path')
-        if not p or not os.path.isfile(p):
-            raise HTTPException(404, '原始文件已不可用')
-        cols, _meta = read_raw_table(p)
-        raw_cache = cols
-        s['_raw_columns'] = raw_cache
-
-    arr = raw_cache.get(name)
+    p = s.get('path')
+    import parquet_source
+    if p and parquet_source.is_parquet_file(p):
+        if raw_cache is None:
+            raw_cache = {}
+            s['_raw_columns'] = raw_cache
+        arr = raw_cache.get(name)
+        if arr is None:
+            if not os.path.isfile(p):
+                raise HTTPException(404, '原始高频文件已不可用')
+            arr = parquet_source.read_parquet_single_column(p, name)
+            if arr is not None:
+                raw_cache[name] = arr
+    else:
+        if raw_cache is None:
+            if not p or not os.path.isfile(p):
+                raise HTTPException(404, '原始文件已不可用')
+            cols, _meta = read_raw_table(p)
+            raw_cache = cols
+            s['_raw_columns'] = raw_cache
+        arr = raw_cache.get(name)
     if arr is None:
         raise HTTPException(404, '原始通道不存在: %s' % name)
     if getattr(arr, 'dtype', None) is None or arr.dtype.kind not in 'fiu':

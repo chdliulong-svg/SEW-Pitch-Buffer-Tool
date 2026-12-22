@@ -26,6 +26,9 @@ DEFAULT_FTP_PORT = 21
 DEFAULT_FTP_USER = 'testgroup'
 DEFAULT_FTP_PASS = 'Shdq@cbl2023'
 DEFAULT_FTP_ROOT = '/D2X_temp/buffer'
+DEFAULT_CACHE_MAX_AGE_HOURS = 72
+DEFAULT_CACHE_MAX_MB = 512
+DEFAULT_CACHE_MAX_FILES = 200
 
 _COMMON_PLATFORMS = ('X1', 'X2', 'X3', 'X4', 'S1')
 _SUPPORTED_EXTS = ('.sec', '.csv')
@@ -444,6 +447,10 @@ def download_buffer_from_ftp(
                     502,
                 )
             os.replace(tmp, dst)
+            try:
+                cleanup_online_cache(protected_paths={os.path.abspath(dst)})
+            except Exception:
+                pass
             return dst, int(got_size), False
         except OnlineBufferError:
             if os.path.isfile(tmp):
@@ -467,3 +474,210 @@ def download_buffer_from_ftp(
                 ftp.close()
             except Exception:
                 pass
+
+
+def _online_cache_root():
+    d = paths.out_path('_online_cache')
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def get_online_cache_policy():
+    def _env_float(name, default):
+        try:
+            return max(0.0, float(os.environ.get(name, default)))
+        except (TypeError, ValueError):
+            return float(default)
+
+    def _env_int(name, default):
+        try:
+            return max(0, int(os.environ.get(name, default)))
+        except (TypeError, ValueError):
+            return int(default)
+
+    return {
+        'maxAgeHours': _env_float('ONLINE_CACHE_MAX_AGE_HOURS', DEFAULT_CACHE_MAX_AGE_HOURS),
+        'maxMb': _env_float('ONLINE_CACHE_MAX_MB', DEFAULT_CACHE_MAX_MB),
+        'maxFiles': _env_int('ONLINE_CACHE_MAX_FILES', DEFAULT_CACHE_MAX_FILES),
+    }
+
+
+def _prune_empty_online_dirs(root):
+    if not os.path.isdir(root):
+        return
+    for name in os.listdir(root):
+        d = os.path.join(root, name)
+        if os.path.isdir(d):
+            try:
+                if not os.listdir(d):
+                    os.rmdir(d)
+            except Exception:
+                pass
+
+
+def get_online_cache_stats(protected_paths=None):
+    root = _online_cache_root()
+    prot = {os.path.abspath(p) for p in (protected_paths or ())}
+    cnt = 0
+    total_size = 0
+    in_use = 0
+    if os.path.isdir(root):
+        for farm_name in os.listdir(root):
+            fdir = os.path.join(root, farm_name)
+            if not os.path.isdir(fdir):
+                continue
+            for fn in os.listdir(fdir):
+                if not fn.lower().endswith(_SUPPORTED_EXTS):
+                    continue
+                fp = os.path.join(fdir, fn)
+                if not os.path.isfile(fp):
+                    continue
+                cnt += 1
+                total_size += int(os.path.getsize(fp))
+                if os.path.abspath(fp) in prot:
+                    in_use += 1
+    return {
+        'totalCount': cnt,
+        'totalSize': total_size,
+        'inUseCount': in_use,
+        'policy': get_online_cache_policy(),
+    }
+
+
+def cleanup_online_cache(protected_paths=None, max_age_hours=None, max_mb=None, max_files=None):
+    """按保留时长、容量上限与文件数上限自动清理 output/_online_cache（跳过当前会话占用文件）。"""
+    pol = get_online_cache_policy()
+    age_h = pol['maxAgeHours'] if max_age_hours is None else max(0.0, float(max_age_hours))
+    cap_mb = pol['maxMb'] if max_mb is None else max(0.0, float(max_mb))
+    cap_files = pol['maxFiles'] if max_files is None else max(0, int(max_files))
+    cap_bytes = int(cap_mb * 1024 * 1024) if cap_mb > 0 else 0
+
+    root = _online_cache_root()
+    prot = {os.path.abspath(p) for p in (protected_paths or ())}
+    now = time.time()
+    deleted_cnt = 0
+    freed_bytes = 0
+    if not os.path.isdir(root):
+        return {'deletedCount': 0, 'freedBytes': 0, 'keptCount': 0, 'keptSize': 0}
+
+    entries = []
+    for farm_name in os.listdir(root):
+        fdir = os.path.join(root, farm_name)
+        if not os.path.isdir(fdir):
+            continue
+        for fn in os.listdir(fdir):
+            fp = os.path.join(fdir, fn)
+            if not os.path.isfile(fp):
+                continue
+            try:
+                st = os.stat(fp)
+            except OSError:
+                continue
+            ap = os.path.abspath(fp)
+            if fn.lower().endswith('.part'):
+                if (now - st.st_mtime) > 3600 and ap not in prot:
+                    try:
+                        os.remove(fp)
+                        deleted_cnt += 1
+                        freed_bytes += int(st.st_size)
+                    except OSError:
+                        pass
+                continue
+            if not fn.lower().endswith(_SUPPORTED_EXTS):
+                continue
+            entries.append((st.st_mtime, int(st.st_size), ap, ap in prot))
+
+    kept = []
+    for mtime, fsize, ap, is_prot in entries:
+        if not is_prot and age_h > 0 and (now - mtime) > (age_h * 3600.0):
+            try:
+                os.remove(ap)
+                deleted_cnt += 1
+                freed_bytes += fsize
+                continue
+            except OSError:
+                pass
+        kept.append((mtime, fsize, ap, is_prot))
+
+    kept.sort(key=lambda x: x[0])
+    total_cnt = len(kept)
+    total_bytes = sum(x[1] for x in kept)
+    final_kept = []
+    for mtime, fsize, ap, is_prot in kept:
+        if not is_prot and ((cap_files > 0 and total_cnt > cap_files) or (cap_bytes > 0 and total_bytes > cap_bytes)):
+            try:
+                os.remove(ap)
+                deleted_cnt += 1
+                freed_bytes += fsize
+                total_cnt -= 1
+                total_bytes -= fsize
+                continue
+            except OSError:
+                pass
+        final_kept.append((mtime, fsize, ap, is_prot))
+
+    _prune_empty_online_dirs(root)
+    return {
+        'deletedCount': deleted_cnt,
+        'freedBytes': freed_bytes,
+        'keptCount': len(final_kept),
+        'keptSize': sum(x[1] for x in final_kept),
+    }
+
+
+def clear_online_cache(protected_paths=None, mode='all'):
+    if str(mode or 'all').strip().lower() == 'expired':
+        res = cleanup_online_cache(protected_paths=protected_paths)
+        return {
+            'mode': 'expired',
+            'deletedCount': res['deletedCount'],
+            'freedBytes': res['freedBytes'],
+            'skippedProtected': 0,
+            'remainingCount': res['keptCount'],
+            'remainingSize': res['keptSize'],
+        }
+
+    root = _online_cache_root()
+    prot = {os.path.abspath(p) for p in (protected_paths or ())}
+    deleted_cnt = 0
+    freed_bytes = 0
+    skipped_prot = 0
+    rem_cnt = 0
+    rem_bytes = 0
+    if os.path.isdir(root):
+        for farm_name in os.listdir(root):
+            fdir = os.path.join(root, farm_name)
+            if not os.path.isdir(fdir):
+                continue
+            for fn in os.listdir(fdir):
+                fp = os.path.join(fdir, fn)
+                if not os.path.isfile(fp):
+                    continue
+                if not fn.lower().endswith(_SUPPORTED_EXTS + ('.part',)):
+                    continue
+                try:
+                    fsize = int(os.path.getsize(fp))
+                except OSError:
+                    fsize = 0
+                ap = os.path.abspath(fp)
+                if ap in prot:
+                    skipped_prot += 1
+                    rem_cnt += 1
+                    rem_bytes += fsize
+                    continue
+                try:
+                    os.remove(fp)
+                    deleted_cnt += 1
+                    freed_bytes += fsize
+                except OSError:
+                    rem_cnt += 1
+                    rem_bytes += fsize
+        _prune_empty_online_dirs(root)
+    return {
+        'mode': 'all',
+        'deletedCount': deleted_cnt,
+        'freedBytes': freed_bytes,
+        'skippedProtected': skipped_prot,
+        'remainingCount': rem_cnt,
+        'remainingSize': rem_bytes,
+    }

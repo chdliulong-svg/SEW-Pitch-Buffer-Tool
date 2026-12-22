@@ -43,6 +43,9 @@
   const nameLegacyWrap = $('hfNameLegacyWrap');
   const chkNameLegacy = $('chkHfNameLegacy');
   const btnFetchName = $('btnHfFetchName');
+  const cacheStatsEl = $('hfCacheStats');
+  const btnCleanExpired = $('btnHfCleanExpired');
+  const btnClearCache = $('btnHfClearCache');
   const btnRefreshCache = $('btnHfRefreshCache');
   const cacheTable = $('hfCacheTable');
   const cacheCntEl = $('hfCacheCnt');
@@ -297,8 +300,11 @@
       if (mergedWts.length) {
         renderWtSelect(mergedWts);
         if (wts.length) {
+          if (latestDay && inpDay && (!inpDay.value || (days.length && !days.includes(inpDay.value)))) {
+            inpDay.value = latestDay;
+          }
           showWtMeta(`近 30 天有数据 ${wts.length} 台`, '', days);
-          setStatus(`风场 ${fid} 已加载 ${wts.length} 台近期有数据机组` + (latestDay ? `（最新 ${latestDay}）` : ''), 'ok');
+          setStatus(`风场 ${fid} 已加载 ${wts.length} 台近期有数据机组` + (latestDay ? `（已对齐最新日期 ${latestDay}）` : ''), 'ok');
         } else {
           showWtMeta(`近 30 天（${fmtDate(dStart)}~${fmtDate(dEnd)}）暂无数据，已保留原 ${mergedWts.length} 台清单`, 'is-err');
           setStatus(`风场 ${fid} 近 30 天无高频数据，可调整日期后再查`, 'err');
@@ -494,6 +500,9 @@
     const n = selectedHours.size;
     if (batchCntEl) batchCntEl.textContent = String(n);
     if (btnFetchBatch) btnFetchBatch.disabled = busy || n === 0;
+    if (btnFetchManual) {
+      btnFetchManual.textContent = n > 1 ? `⬇ 获取所选 (${n}小时)` : '⬇ 获取高频文件';
+    }
   }
 
   function shiftDayAndQuery(deltaDays) {
@@ -542,7 +551,7 @@
       const days = Object.keys(byDay).sort();
       if (hoursBox) hoursBox.hidden = false;
       if (hoursTitle) {
-        hoursTitle.textContent = `${resp.farmId} / ${resp.wtId}（${fmtDate(dStart)} ~ ${fmtDate(endClamped)}，共 ${resp.total || 0} 小时 · 单击勾选，双击回填）`;
+        hoursTitle.textContent = `${resp.farmId} / ${resp.wtId}（${fmtDate(dStart)} ~ ${fmtDate(endClamped)}，共 ${resp.total || 0} 小时 · 点击选中并同步上方时间）`;
       }
       if (!hoursList) return;
       if (!days.length) {
@@ -550,6 +559,22 @@
         setStatus(`${fmtDate(dStart)} ~ ${fmtDate(endClamped)} 未查到可用小时`, 'err');
         updateBatchBtn();
         return;
+      }
+
+      // 若上方当前日期/小时不在可用小时内，自动对齐到最新一个可用小时，避免直接点「获取」命中空时段
+      let alignedNote = '';
+      const curDayVal = inpDay ? inpDay.value : '';
+      const curHrVal = selHour ? selHour.value : '';
+      const curValid = curDayVal && Array.isArray(byDay[curDayVal]) && byDay[curDayVal].includes(curHrVal);
+      if (!curValid) {
+        const lastDay = days[days.length - 1];
+        const lastHrs = byDay[lastDay] || [];
+        if (lastHrs.length) {
+          const lastHr = lastHrs[lastHrs.length - 1];
+          if (inpDay) inpDay.value = lastDay;
+          if (selHour) selHour.value = lastHr;
+          alignedNote = `，已自动对齐至 ${lastDay} ${lastHr}:00`;
+        }
       }
       const frag = document.createDocumentFragment();
       days.forEach((ds) => {
@@ -579,7 +604,7 @@
           btn.type = 'button';
           btn.className = 'pill hf-hr-chip';
           btn.textContent = hh + '时';
-          btn.title = '单击勾选批量获取，双击填入上方日期与小时';
+          btn.title = '单击选中（同步到上方日期/小时，可多选），双击直接填入';
           btn.addEventListener('click', () => {
             if (selectedHours.has(hKey)) {
               selectedHours.delete(hKey);
@@ -587,6 +612,9 @@
             } else {
               selectedHours.add(hKey);
               btn.classList.add('active');
+              // 单击勾选时立即同步上方日期与小时，确保点击「获取高频文件」获取的就是所选时段
+              if (inpDay) inpDay.value = ds;
+              if (selHour) selHour.value = hh;
             }
             updateBatchBtn();
           });
@@ -618,7 +646,7 @@
       });
       hoursList.replaceChildren(frag);
       updateBatchBtn();
-      setStatus(`查到 ${resp.total || 0} 个可用小时：单击勾选批量获取，双击填入上方时间`, 'ok');
+      setStatus(`查到 ${resp.total || 0} 个可用小时${alignedNote}；点击小时可直接选中并获取`, 'ok');
     } catch (err) {
       setStatus('查询可用小时失败：' + err.message, 'err');
     } finally {
@@ -632,6 +660,70 @@
       if (hoursList) hoursList.querySelectorAll('.hf-hr-chip.active').forEach((b) => b.classList.remove('active'));
       updateBatchBtn();
     });
+  }
+
+  function autoPlotLoadedHF() {
+    // 加载完 HF 文件后自动绘制默认曲线（优先三轴编码器位置，缺省取前 3 条模拟量）
+    if (typeof plotQuickThreeAxis === 'function') {
+      const hasPos = [1, 2, 3].some((a) => {
+        const ax = S.signalTree && (S.signalTree.axes || []).find((x) => x.axis === a);
+        return ax && (ax.groups || []).some((g) => (g.signals || []).some(
+          (s) => s.key === `gPitPosEnc1[${a - 1}]` || /编码器位置|桨叶位置/.test(s.label || '')
+        ));
+      });
+      if (hasPos) {
+        plotQuickThreeAxis((a) => `gPitPosEnc1[${a - 1}]`, '未找到位置信号', [/编码器位置/, /桨叶位置/]);
+        return;
+      }
+    }
+    // 兜底：若该映射未含编码器位置，则自动取前 3 条模拟量曲线绘制
+    if (S.signalTree && typeof setPageCurves === 'function') {
+      const curves = [];
+      (S.signalTree.axes || []).forEach((ax) => {
+        (ax.groups || []).forEach((g) => {
+          if (g.group !== 'analog' && g.group !== 'setpoint') return;
+          (g.signals || []).forEach((s) => {
+            if (curves.length < 3) {
+              curves.push({ axis: ax.axis, key: s.key, label: s.label || s.key, unit: s.unit || '' });
+            }
+          });
+        });
+      });
+      if (curves.length) setPageCurves(curves, true);
+    }
+  }
+
+  async function openHFFilesInWorkspace(files) {
+    const list = (Array.isArray(files) ? files : []).filter((f) => f && f.farmId && f.filename);
+    if (!list.length) return false;
+    const mp = typeof currentMappingName === 'function' ? (currentMappingName() || null) : null;
+    let loadedCnt = 0;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const f = list[i];
+        const isLast = i === list.length - 1;
+        const prog = list.length > 1 ? `(${i + 1}/${list.length}) ` : '';
+        if (typeof showOverlay === 'function') {
+          showOverlay(`正在解码并加载高频数据 ${prog}${f.filename} …`);
+        }
+        const ov = await apiWithTimeout('/api/hf/open', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ farmId: f.farmId, filename: f.filename, mapping: mp }),
+        }, API_TIMEOUT_LONG);
+        if (typeof afterLoad === 'function') {
+          await afterLoad(ov, { activate: isLast });
+        }
+        loadedCnt++;
+      }
+      if (loadedCnt > 0) {
+        closeDialogById('hfModal');
+        autoPlotLoadedHF();
+      }
+      return loadedCnt > 0;
+    } finally {
+      if (typeof hideOverlay === 'function') hideOverlay();
+    }
   }
 
   function renderResults(resp) {
@@ -653,12 +745,29 @@
         + `<div class="hf-res-name ol-mono">${esc(f.filename)}</div>`
         + `<div class="hf-res-meta">${esc(tags.join(' · '))}</div>`
         + `</div>`;
+      const acts = document.createElement('div');
+      acts.className = 'hf-cache-btn-row';
+      const btnPlot = document.createElement('button');
+      btnPlot.type = 'button';
+      btnPlot.className = 'btn primary tiny';
+      btnPlot.textContent = '📊 打开绘图';
+      btnPlot.addEventListener('click', async () => {
+        btnPlot.disabled = true;
+        try {
+          await openHFFilesInWorkspace([f]);
+        } catch (e) {
+          toast('加载高频绘图失败：' + e.message, true);
+        } finally {
+          btnPlot.disabled = false;
+        }
+      });
       const dl = document.createElement('a');
-      dl.className = 'btn primary tiny';
+      dl.className = 'btn tiny';
       dl.href = f.downloadUrl;
       dl.download = f.filename;
-      dl.textContent = '⬇ 保存到电脑';
-      card.appendChild(dl);
+      dl.textContent = '⬇ 保存';
+      acts.append(btnPlot, dl);
+      card.appendChild(acts);
       items.push(card);
     });
     errs.forEach((em) => {
@@ -682,16 +791,26 @@
         body: JSON.stringify(payload),
       }, 240000);
       renderResults(resp);
-      const cnt = (resp.files || []).length;
+      const files = Array.isArray(resp.files) ? resp.files : [];
+      const cnt = files.length;
       const errCnt = (resp.errors || []).length;
-      setStatus(
-        errCnt
-          ? `完成：成功 ${cnt} 个，失败 ${errCnt} 个（详情见下方）`
-          : `获取成功：共 ${cnt} 个高频文件，点击下方「保存到电脑」即可下载`,
-        cnt ? 'ok' : 'err',
-      );
-      if (cnt) toast(`已获取 ${cnt} 个 HF 文件`);
       refreshCache(true);
+      if (cnt) {
+        setStatus(`已获取 ${cnt} 个高频文件，正在自动加载到绘图区…`, 'ok');
+        try {
+          await openHFFilesInWorkspace(files);
+          if (errCnt) {
+            toast(`已加载 ${cnt} 个高频文件（另有 ${errCnt} 个时段获取失败）`, true);
+          } else {
+            toast(`已获取并自动加载 ${cnt} 个高频文件到绘图`);
+          }
+        } catch (openErr) {
+          setStatus(`文件已获取（${cnt} 个），但自动加载绘图失败：${openErr.message}`, 'err');
+          toast('高频文件已下载，但解码绘图失败：' + openErr.message, true);
+        }
+      } else {
+        setStatus(`获取失败（${errCnt} 个错误，详情见下方）`, 'err');
+      }
     } catch (err) {
       setStatus('获取失败：' + (err.message || String(err)), 'err');
       toast('HF 获取失败：' + (err.message || String(err)), true);
@@ -705,10 +824,28 @@
       e.preventDefault();
       const farmId = getSelectedFarmId();
       const wtId = getSelectedWtId();
-      const day = inpDay ? inpDay.value : '';
-      const hour = selHour ? selHour.value : '';
       if (!farmId) { setStatus('请先选择风场', 'err'); return; }
       if (!wtId) { setStatus('请先选择机组', 'err'); return; }
+
+      // 若在可用小时区勾选了多个小时，点击「获取高频文件」同样直接批量获取所选小时
+      if (selectedHours.size > 1) {
+        const hours = Array.from(selectedHours).sort().map((k) => {
+          const [d, h] = k.split('|');
+          return { day: d, hour: h };
+        });
+        runFetch({ mode: 'new', farmId, wtId, hours }, `所选 ${hours.length} 小时`);
+        return;
+      }
+
+      let day = inpDay ? inpDay.value : '';
+      let hour = selHour ? selHour.value : '';
+      if (selectedHours.size === 1) {
+        const [d, h] = Array.from(selectedHours)[0].split('|');
+        day = d;
+        hour = h;
+        if (inpDay) inpDay.value = d;
+        if (selHour) selHour.value = h;
+      }
       if (!day) { setStatus('请选择日期', 'err'); return; }
       const { mode, rangeIdx } = parseGranularity();
       runFetch({
@@ -785,31 +922,152 @@
     });
   }
 
-  async function refreshCache(silent) {
+  function renderCacheTable(resp) {
     const tb = cacheTable && cacheTable.querySelector('tbody');
+    const files = Array.isArray(resp && resp.files) ? resp.files : [];
+    const totalSize = Number(resp && resp.totalSize) || 0;
+    const pol = (resp && resp.policy) || {};
+    if (cacheCntEl) cacheCntEl.textContent = String(files.length);
+    if (cacheStatsEl) {
+      const polTxt = `自动清理：保留 ${pol.maxAgeHours || 72}h / 上限 ${pol.maxMb || 1024}MB`;
+      cacheStatsEl.textContent = `共 ${files.length} 个 · ${fmtBytes(totalSize)} · ${polTxt}`;
+    }
+    if (btnClearCache) btnClearCache.disabled = files.length === 0;
+    if (!tb) return;
+    if (!files.length) {
+      tb.innerHTML = '<tr><td colspan="5" class="ol-empty-cell">暂无本地缓存的 HF 文件</td></tr>';
+      return;
+    }
+    tb.replaceChildren(...files.map((f) => {
+      const tr = document.createElement('tr');
+      tr.title = '双击直接解码并加载到绘图区';
+
+      const tdFarm = document.createElement('td');
+      tdFarm.className = 'ol-mono';
+      tdFarm.textContent = f.farmId;
+
+      const tdName = document.createElement('td');
+      tdName.className = 'ol-mono';
+      tdName.textContent = f.filename;
+      if (f.inUse) {
+        const tag = document.createElement('span');
+        tag.className = 'hf-inuse-tag';
+        tag.textContent = '使用中';
+        tdName.appendChild(tag);
+      }
+
+      const tdSize = document.createElement('td');
+      tdSize.className = 'ol-mono';
+      tdSize.textContent = fmtBytes(f.fileSize);
+
+      const tdTime = document.createElement('td');
+      tdTime.className = 'ol-mono';
+      tdTime.textContent = f.mtime;
+
+      const tdAct = document.createElement('td');
+      tdAct.style.textAlign = 'center';
+      const wrap = document.createElement('div');
+      wrap.className = 'hf-cache-btn-row';
+
+      const btnPlot = document.createElement('button');
+      btnPlot.type = 'button';
+      btnPlot.className = 'btn tiny primary';
+      btnPlot.textContent = '📊 打开';
+      btnPlot.title = '解码并加载到绘图区';
+      const doOpen = async () => {
+        btnPlot.disabled = true;
+        try {
+          await openHFFilesInWorkspace([f]);
+          toast(`已加载高频文件 ${f.filename}`);
+        } catch (err) {
+          toast('加载高频文件失败：' + err.message, true);
+        } finally {
+          btnPlot.disabled = false;
+        }
+      };
+      btnPlot.addEventListener('click', (ev) => { ev.stopPropagation(); doOpen(); });
+      tr.addEventListener('dblclick', doOpen);
+
+      const dl = document.createElement('a');
+      dl.className = 'btn tiny';
+      dl.href = f.downloadUrl;
+      dl.download = f.filename;
+      dl.textContent = '⬇';
+      dl.title = '保存原始 .parquet 文件到电脑';
+
+      const btnDel = document.createElement('button');
+      btnDel.type = 'button';
+      btnDel.className = 'btn tiny hf-btn-danger';
+      btnDel.textContent = '🗑';
+      btnDel.disabled = !!f.inUse;
+      btnDel.title = f.inUse ? '当前绘图工作区正在使用此文件，请先关闭后再删除' : '删除此缓存文件';
+      btnDel.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        btnDel.disabled = true;
+        try {
+          const res = await apiWithTimeout('/api/hf/cache/clear', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ farmId: f.farmId, filename: f.filename }),
+          }, 15000);
+          if (res && res.stats) renderCacheTable(res.stats);
+          else refreshCache(true);
+          toast(`已删除缓存 ${f.filename}（释放 ${fmtBytes(res.freedBytes || 0)}）`);
+        } catch (err) {
+          toast('删除缓存失败：' + err.message, true);
+          btnDel.disabled = false;
+        }
+      });
+
+      wrap.append(btnPlot, dl, btnDel);
+      tdAct.appendChild(wrap);
+      tr.append(tdFarm, tdName, tdSize, tdTime, tdAct);
+      return tr;
+    }));
+  }
+
+  async function refreshCache(silent) {
     try {
       const resp = await apiWithTimeout('/api/hf/cache', {}, 15000);
-      const files = Array.isArray(resp.files) ? resp.files : [];
-      if (cacheCntEl) cacheCntEl.textContent = String(files.length);
-      if (!tb) return;
-      if (!files.length) {
-        tb.innerHTML = '<tr><td colspan="5" class="ol-empty-cell">暂无本地缓存的 HF 文件</td></tr>';
-        return;
-      }
-      tb.replaceChildren(...files.map((f) => {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `<td class="ol-mono">${esc(f.farmId)}</td>`
-          + `<td class="ol-mono">${esc(f.filename)}</td>`
-          + `<td class="ol-mono">${esc(fmtBytes(f.fileSize))}</td>`
-          + `<td class="ol-mono">${esc(f.mtime)}</td>`
-          + `<td style="text-align:center"><a class="btn tiny primary" href="${esc(f.downloadUrl)}" download="${esc(f.filename)}">⬇ 保存</a></td>`;
-        return tr;
-      }));
+      renderCacheTable(resp);
     } catch (err) {
       if (!silent) toast('刷新 HF 缓存失败：' + err.message, true);
     }
   }
+
+  async function runCacheClear(mode) {
+    const isAll = mode !== 'expired';
+    if (isAll && typeof confirm === 'function' && !confirm('确定清空本地 HF 缓存文件吗？（当前绘图区正在使用的文件会自动保留）')) {
+      return;
+    }
+    if (btnCleanExpired) btnCleanExpired.disabled = true;
+    if (btnClearCache) btnClearCache.disabled = true;
+    try {
+      const res = await apiWithTimeout('/api/hf/cache/clear', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: isAll ? 'all' : 'expired' }),
+      }, 20000);
+      if (res && res.stats) renderCacheTable(res.stats);
+      else await refreshCache(true);
+      const skipped = Number(res.skippedProtected) || 0;
+      const msg = (isAll ? '清空缓存完成' : '过期缓存清理完成')
+        + `：删除 ${res.deletedCount || 0} 个，释放 ${fmtBytes(res.freedBytes || 0)}`
+        + (skipped ? `（保留 ${skipped} 个使用中文件）` : '');
+      setStatus(msg, 'ok');
+      toast(msg);
+    } catch (err) {
+      setStatus('清理缓存失败：' + err.message, 'err');
+      toast('清理 HF 缓存失败：' + err.message, true);
+    } finally {
+      if (btnCleanExpired) btnCleanExpired.disabled = false;
+      if (btnClearCache && cacheCntEl) btnClearCache.disabled = Number(cacheCntEl.textContent) === 0;
+    }
+  }
+
   if (btnRefreshCache) btnRefreshCache.addEventListener('click', () => refreshCache(false));
+  if (btnCleanExpired) btnCleanExpired.addEventListener('click', () => runCacheClear('expired'));
+  if (btnClearCache) btnClearCache.addEventListener('click', () => runCacheClear('all'));
 
   btnOpen.addEventListener('click', () => {
     if (typeof closeAllPopovers === 'function') closeAllPopovers();

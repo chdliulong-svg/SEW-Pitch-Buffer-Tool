@@ -246,18 +246,32 @@ function updateBrandAndFileChip(ov) {
   const elBrandSub = $('brandSub');
   if (elBrandSub) {
     const cov = (ov && ov.pfuCoverage) || {};
+    const srcKind = ov && ov.meta && ov.meta.source === 'parquet' ? '高频 HF(.parquet)' : 'Buffer(.sec/.csv)';
     const axVendors = [1, 2, 3]
       .map((a) => ({ a, v: (cov[String(a)] || cov[a] || {}).vendor || '' }))
       .filter((x) => x.v);
     if (!axVendors.length) {
-      elBrandSub.textContent = 'Buffer(.sec/.csv)';
+      elBrandSub.textContent = srcKind;
     } else {
       const uniq = Array.from(new Set(axVendors.map((x) => x.v)));
       if (uniq.length === 1) {
-        elBrandSub.textContent = 'Buffer(.sec/.csv) · ' + uniq[0];
+        elBrandSub.textContent = srcKind + ' · ' + uniq[0];
       } else {
-        elBrandSub.textContent = 'Buffer(.sec/.csv) · ' + axVendors.map((x) => `轴${x.a}:${x.v}`).join(' / ');
+        elBrandSub.textContent = srcKind + ' · ' + axVendors.map((x) => `轴${x.a}:${x.v}`).join(' / ');
       }
+    }
+  }
+  const btnExpSrc = $('btnExpSource');
+  if (btnExpSrc) {
+    const fn = String((ov && ov.fileName) || '').toLowerCase();
+    if (fn.endsWith('.parquet')) {
+      btnExpSrc.textContent = '⚡ 导出原始高频文件 (.parquet)';
+    } else if (fn.endsWith('.sec')) {
+      btnExpSrc.textContent = '📦 导出原始 Buffer 文件 (.sec)';
+    } else if (fn.endsWith('.csv')) {
+      btnExpSrc.textContent = '📄 导出原始 Buffer 文件 (.csv)';
+    } else {
+      btnExpSrc.textContent = '📦 导出原始文件 (.sec / .parquet)';
     }
   }
   const picker = $('filePicker');
@@ -663,17 +677,17 @@ function uploadFormWithProgress(url, formData, timeoutMs, onProgress, onUploadDo
 }
 
 async function uploadFiles(fileList) {
-  const ALLOWED = /\.(sec|csv)$/i;
+  const ALLOWED = /\.(sec|csv|parquet)$/i;
   const all = Array.from(fileList || []);
   if (!all.length) return;
   const valid = all.filter((f) => ALLOWED.test(f.name));
   const invalid = all.filter((f) => !ALLOWED.test(f.name));
   if (!valid.length) {
-    toast('仅支持 .sec / .csv 文件（拖入的是 ' + invalid[0].name + '）', true);
+    toast('仅支持 .sec / .csv / .parquet 文件（拖入的是 ' + invalid[0].name + '）', true);
     return;
   }
   if (invalid.length) {
-    toast('已跳过非 .sec / .csv 文件：' + invalid.map((f) => f.name).join(', '), true);
+    toast('已跳过非 .sec / .csv / .parquet 文件：' + invalid.map((f) => f.name).join(', '), true);
   }
 
   const mp = currentMappingName();
@@ -740,7 +754,7 @@ elFile.addEventListener('change', async (e) => {
 
 // ---------- 拖放打开文件 ----------
 (function setupDragDrop() {
-  const ALLOWED = /\.(sec|csv)$/i;
+  const ALLOWED = /\.(sec|csv|parquet)$/i;
   let depth = 0;            // dragenter/dragleave 会因子元素反复触发，用计数抵消
   let dragging = false;
 

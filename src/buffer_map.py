@@ -550,6 +550,8 @@ def build_catalog(names, mapping_config=None):
             )
             if 'scale' in spec:
                 item['scale'] = spec['scale']
+            if 'hf_scale' in spec:
+                item['hf_scale'] = spec['hf_scale']
             if spec.get('note'):
                 item['note'] = spec['note']
             if spec.get('bit_table'):

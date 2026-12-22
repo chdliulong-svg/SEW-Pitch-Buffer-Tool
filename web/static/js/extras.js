@@ -91,6 +91,14 @@ function _downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+if ($('btnExpSource')) {
+  $('btnExpSource').addEventListener('click', () => {
+    if (!S.sessionId) return;
+    $('exportMenu').hidden = true;
+    window.location.href = '/api/export/source/' + S.sessionId;
+  });
+}
+
 if ($('btnExpRaw')) {
   $('btnExpRaw').addEventListener('click', () => {
     if (!S.sessionId) return;
