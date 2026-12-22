@@ -33,6 +33,7 @@ import paths
 DEFAULT_D2X_BASE_URL = 'http://172.18.20.4:8891'
 DEFAULT_D2X_PREFIX = '/v1/downloadFromHDFS2SA'
 DEFAULT_HF_DB_NAME = 'high_frequency_ods'
+DEFAULT_USER_ID = '12601305'
 DEFAULT_FTP_HOST = '10.54.16.141'
 DEFAULT_FTP_PORT = 21
 DEFAULT_FTP_USER = 'testgroup'
@@ -93,6 +94,7 @@ def _cfg():
         'base_url': (os.environ.get('D2X_BASE_URL') or DEFAULT_D2X_BASE_URL).strip().rstrip('/'),
         'prefix': '/' + (os.environ.get('D2X_PREFIX') or DEFAULT_D2X_PREFIX).strip().strip('/'),
         'db_name': (os.environ.get('HF_DB_NAME') or DEFAULT_HF_DB_NAME).strip(),
+        'user_id': (os.environ.get('D2X_USER_ID') or DEFAULT_USER_ID).strip(),
         'ftp_host': (os.environ.get('D2X_FTP_HOST') or DEFAULT_FTP_HOST).strip(),
         'ftp_port': ftp_port,
         'ftp_user': os.environ.get('D2X_FTP_USER') or DEFAULT_FTP_USER,
@@ -100,8 +102,8 @@ def _cfg():
     }
 
 
-def validate_user_id(user_id):
-    uid = str(user_id or '').strip()
+def validate_user_id(user_id=None):
+    uid = str(user_id or '').strip() or _cfg()['user_id']
     if not _USER_ID_RE.match(uid):
         raise HFDataError('工号必须是 8 位纯数字', 400)
     return uid
@@ -281,8 +283,8 @@ def _parse_farm_nums_response(raw):
     return farms
 
 
-def fetch_farms(user_id):
-    """POST /showFarmNums 获取工号可访问的风场与机组列表。"""
+def fetch_farms(user_id=None):
+    """POST /showFarmNums 获取工号可访问的风场与机组列表（缺省使用内置工号 12601305）。"""
     uid = validate_user_id(user_id)
     raw = _d2x_request('POST', '/showFarmNums', {'user_id': uid}, double_encode=False, timeout=15.0)
     farms = _parse_farm_nums_response(raw)

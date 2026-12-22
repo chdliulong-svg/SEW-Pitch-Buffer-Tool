@@ -702,18 +702,18 @@ async def online_open(req: OnlineOpenReq):
 # 高频文件（HF）获取（D2X showFarmNums / 完整度 / 旧新双链路 FTP）
 # ============================================================
 class HFFarmsReq(BaseModel):
-    userId: str
+    userId: str = ''
 
 
 class HFCompletenessReq(BaseModel):
-    userId: str
+    userId: str = ''
     farmId: str
     startDate: str
     endDate: str
 
 
 class HFHoursReq(BaseModel):
-    userId: str
+    userId: str = ''
     farmId: str
     wtId: str
     startDate: str
@@ -725,7 +725,7 @@ class HFParseNameReq(BaseModel):
 
 
 class HFFetchReq(BaseModel):
-    userId: str
+    userId: str = ''
     mode: str = 'new'             # 'new' (整小时新网关，默认) | 'legacy' (10分钟/整小时)
     farmId: str = ''
     wtId: str = ''
@@ -737,10 +737,11 @@ class HFFetchReq(BaseModel):
 
 
 @app.post('/api/hf/farms')
-async def hf_farms(req: HFFarmsReq):
+async def hf_farms(req: HFFarmsReq | None = None):
     import hf_data
     try:
-        res = await run_in_threadpool(hf_data.fetch_farms, req.userId)
+        uid = req.userId if req is not None else ''
+        res = await run_in_threadpool(hf_data.fetch_farms, uid)
         res['parquetEngine'] = hf_data.parquet_engine_available()
         return JSONResponse(res)
     except hf_data.HFDataError as exc:
