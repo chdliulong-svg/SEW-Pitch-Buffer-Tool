@@ -42,6 +42,7 @@
     <label class="btn primary" for="fileInput">📂 打开 Buffer</label>
     <input type="file" id="fileInput" accept=".sec,.csv" multiple hidden>
     <button type="button" class="btn" id="btnOnlineBuffer" title="按机型、时间与正/反向关键词在线查询并下载打开 Buffer">🌐 在线 Buffer</button>
+    <button type="button" class="btn" id="btnOnlineHF" title="按工号、风场、机组与时间窗或文件名在线获取高频(HF) .parquet 文件">⚡ 高频文件获取</button>
     <div class="pop-anchor">
       <button class="btn" id="btnExport" disabled title="导出原始宽表 / 当前图窗口 CSV / 事件清单 / 诊断报告 / 导出 PNG">💾 导出 ▾</button>
       <div class="pt-popover export-pop" id="exportMenu" hidden>
@@ -520,6 +521,131 @@
   </div>
 </dialog>
 
+<!-- 高频文件 (HF) 获取弹窗 -->
+<dialog class="info-dialog wide-dialog hf-dialog" id="hfModal" closedby="any" aria-labelledby="hfModalTitle">
+  <div class="info-modal-head">
+    <h2 class="info-modal-title" id="hfModalTitle">⚡ 高频文件获取（HF .parquet）</h2>
+    <div class="info-modal-acts">
+      <button type="button" class="btn tiny" id="btnHfFullscreen" title="切换全屏显示" aria-pressed="false">⛶ 全屏</button>
+      <button type="button" class="btn tiny" data-close-dialog="hfModal" title="关闭 (Esc)">✕ 关闭</button>
+    </div>
+  </div>
+  <div class="info-modal-body hf-body">
+    <!-- 顶部账号与链路条 -->
+    <div class="hf-auth-bar">
+      <label class="ol-field hf-uid-field">
+        <span>8位工号</span>
+        <input type="text" id="hfUserId" class="ol-input ol-mono" maxlength="8" inputmode="numeric" placeholder="如 12601305" autocomplete="off">
+      </label>
+      <button type="button" class="btn tiny primary" id="btnHfLoadFarms" title="校验工号并拉取可访问的风场及机组列表">🔄 加载风场</button>
+      <span class="hf-farm-stat" id="hfFarmStat">未加载风场（可手动填 F278 / 007）</span>
+      <div class="hf-mode-wrap" title="旧链路支持 10 分钟段与整小时；新链路固定按整小时走独立网关并自动清理临时文件">
+        <span class="hf-mode-lbl">获取链路</span>
+        <div class="ev-view-sw" id="hfModeSwitch">
+          <button type="button" class="pill active" data-hfmode="legacy">旧链路 (10分/整时)</button>
+          <button type="button" class="pill" data-hfmode="new">新链路 (整时推荐)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模式切换页签 -->
+    <div class="hf-tabs" id="hfTabs" role="tablist">
+      <button type="button" class="hf-tab active" data-hftab="manual" role="tab">📅 手动选择</button>
+      <button type="button" class="hf-tab" data-hftab="filename" role="tab">📄 文件名导入</button>
+      <button type="button" class="hf-tab" data-hftab="cache" role="tab">📁 本地已缓存 <span class="hf-tab-cnt" id="hfCacheCnt">0</span></button>
+    </div>
+
+    <!-- Tab 1: 手动选择 -->
+    <form class="hf-pane active" id="hfPaneManual">
+      <div class="hf-form-grid">
+        <label class="ol-field">
+          <span>风场编号</span>
+          <input type="text" id="hfFarmInput" class="ol-input" list="hfFarmList" placeholder="如 F278 或 F278_风场名" autocomplete="off" required>
+          <datalist id="hfFarmList"></datalist>
+        </label>
+        <label class="ol-field">
+          <span>机组编号（自动补3位）</span>
+          <input type="text" id="hfWtInput" class="ol-input ol-mono" list="hfWtList" placeholder="如 7 或 007" autocomplete="off" required>
+          <datalist id="hfWtList"></datalist>
+        </label>
+        <label class="ol-field">
+          <span>日期</span>
+          <input type="date" id="hfDay" class="ol-input" required>
+        </label>
+        <label class="ol-field">
+          <span>小时 (00~23)</span>
+          <select id="hfHour" class="mini-select"></select>
+        </label>
+        <label class="ol-field">
+          <span>时间窗口粒度</span>
+          <select id="hfRange" class="mini-select">
+            <option value="">整小时 (HH:00 → HH+1:00)</option>
+            <option value="0">00 → 10 分</option>
+            <option value="1">10 → 20 分</option>
+            <option value="2">20 → 30 分</option>
+            <option value="3" selected>30 → 40 分</option>
+            <option value="4">40 → 50 分</option>
+            <option value="5">50 → 60 分</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="hf-actions-row">
+        <button type="button" class="btn tiny" id="btnHfQueryHours" title="查询所选日期前后共 7 天内哪些小时有高频数据">🔎 查询可用小时 (≤7天)</button>
+        <span class="hf-hint" id="hfModeHint">旧链路支持 10 分钟段（约 4.3 MB）或整小时（约 20 MB），单次请求即返回</span>
+        <button type="submit" class="btn primary tiny hf-submit" id="btnHfFetchManual">⬇ 获取高频文件</button>
+      </div>
+
+      <!-- 可用小时气泡选择区（支持点选单小时或勾选批量下载） -->
+      <div class="hf-hours-box" id="hfHoursBox" hidden>
+        <div class="hf-hours-head">
+          <span id="hfHoursTitle">可用小时列表</span>
+          <div class="hf-hours-acts">
+            <button type="button" class="btn tiny" id="btnHfHoursClear">清空勾选</button>
+            <button type="button" class="btn primary tiny" id="btnHfFetchBatch" disabled>⬇ 批量下载所选 (<span id="hfBatchCnt">0</span>)</button>
+          </div>
+        </div>
+        <div class="hf-hours-list" id="hfHoursList"></div>
+      </div>
+    </form>
+
+    <!-- Tab 2: 文件名导入 -->
+    <form class="hf-pane" id="hfPaneFilename">
+      <div class="hf-fn-row">
+        <input type="text" id="hfFilenameInput" class="ol-input ol-mono" placeholder="粘贴文件名，如 F278H07_202605151230 或 F278H07_20260515_12.parquet" autocomplete="off" style="flex:1">
+        <button type="submit" class="btn primary tiny hf-submit" id="btnHfFetchName">⬇ 解析并获取</button>
+      </div>
+      <div class="hf-parse-card" id="hfParsePreview">支持 10 分钟段 <code>F278H07_202605151230</code> 与整小时 <code>F278H07_20260515_12.parquet</code> 格式，输入后自动解析预览。</div>
+    </form>
+
+    <!-- Tab 3: 本地已缓存 -->
+    <div class="hf-pane" id="hfPaneCache">
+      <div class="hf-cache-head">
+        <span class="hf-hint">本地缓存目录：<code>output/_hf_cache/&lt;风场&gt;/</code></span>
+        <button type="button" class="btn tiny" id="btnHfRefreshCache">↻ 刷新列表</button>
+      </div>
+      <div class="ol-table-wrap hf-cache-wrap">
+        <table class="ev-table" id="hfCacheTable">
+          <thead>
+            <tr>
+              <th style="width:90px">风场</th>
+              <th>文件名</th>
+              <th style="width:100px">大小</th>
+              <th style="width:160px">下载时间</th>
+              <th style="width:96px;text-align:center">操作</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 状态与本次结果区 -->
+    <div class="ol-status hf-status" id="hfStatusBar">请输入 8 位工号加载风场，或直接填写风场 / 机组 / 时间后点击获取</div>
+    <div class="hf-results" id="hfResults" hidden></div>
+  </div>
+</dialog>
+
 <!-- 提示 -->
 <div class="toast" id="toast" hidden></div>
 
@@ -724,5 +850,6 @@
 <script src="/static/js/tabs.js"></script>
 <script src="/static/js/init.js"></script>
 <script src="/static/js/extras.js"></script>
+<script src="/static/js/hf.js"></script>
 </body>
 </html>
