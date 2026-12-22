@@ -2,21 +2,18 @@
 
 /* ============================================================
    高频文件 (HF .parquet) 获取界面 (hf.js)
-   - 支持 8 位工号持久化、打开弹窗自动加载风场
-   - 使用原生 <select> + 独立筛选框，选择风场/机组后永不锁死，随时可自由切换
-   - 选定风场自动联动/查询该风场机组（优先使用 showFarmNums，缺省自动调 completeness）
-   - 支持 旧链路(10分钟/整小时 parseHadoopToLocal) 与 新链路(整小时网关 prepareHighFrequencyFtpFile)
-   - 支持 手动选择 / 可用小时气泡批量勾选 / 文件名导入 / 本地缓存下载
+   - 工号已固化在后端默认配置（12601305），打开即自动加载风场
+   - 原生 <select> + 独立筛选框，选择风场/机组永不锁死，随时可自由切换
+   - 选定风场自动联动/查询该风场机组，并展示近期有数据日期快选
+   - 合并「链路 + 粒度」为单一选择（默认新链路整小时推荐）
+   - 支持可用小时翻周浏览、单日全选、勾选批量下载、文件名导入、本地缓存下载
    ============================================================ */
 (function setupHFModal() {
   const modal = $('hfModal');
   const btnOpen = $('btnOnlineHF');
   const btnFullscreen = $('btnHfFullscreen');
-  const inpUid = $('hfUserId');
   const btnLoadFarms = $('btnHfLoadFarms');
   const farmStatEl = $('hfFarmStat');
-  const modeSwitch = $('hfModeSwitch');
-  const modeHintEl = $('hfModeHint');
   const tabsEl = $('hfTabs');
   const paneManual = $('hfPaneManual');
   const paneFilename = $('hfPaneFilename');
@@ -24,24 +21,27 @@
   const inpFarmFilter = $('hfFarmFilter');
   const selFarm = $('hfFarmSelect');
   const inpFarm = $('hfFarmInput');
-  const farmHintEl = $('hfFarmHint');
   const selWt = $('hfWtSelect');
   const inpWt = $('hfWtInput');
-  const wtHintEl = $('hfWtHint');
+  const wtMetaEl = $('hfWtMeta');
   const btnRefreshWts = $('btnHfRefreshWts');
   const inpDay = $('hfDay');
   const selHour = $('hfHour');
-  const selRange = $('hfRange');
+  const selGran = $('hfGranularity');
   const btnQueryHours = $('btnHfQueryHours');
   const btnFetchManual = $('btnHfFetchManual');
   const hoursBox = $('hfHoursBox');
   const hoursTitle = $('hfHoursTitle');
   const hoursList = $('hfHoursList');
+  const btnPrevWeek = $('btnHfPrevWeek');
+  const btnNextWeek = $('btnHfNextWeek');
   const btnHoursClear = $('btnHfHoursClear');
   const btnFetchBatch = $('btnHfFetchBatch');
   const batchCntEl = $('hfBatchCnt');
   const inpFilename = $('hfFilenameInput');
   const parsePreview = $('hfParsePreview');
+  const nameLegacyWrap = $('hfNameLegacyWrap');
+  const chkNameLegacy = $('chkHfNameLegacy');
   const btnFetchName = $('btnHfFetchName');
   const btnRefreshCache = $('btnHfRefreshCache');
   const cacheTable = $('hfCacheTable');
@@ -50,15 +50,13 @@
   const resultsEl = $('hfResults');
   if (!modal || !btnOpen) return;
 
-  const UID_STORAGE_KEY = 'spot_hf_user_id_v1';
-  const MODE_STORAGE_KEY = 'spot_hf_mode_v2';
   const MANUAL_OPT = '__manual__';
   const farmsMap = new Map(); // farmId -> {farmId, label, turbines:[], latestDay:'', days:[], _compLoaded:bool}
   const selectedHours = new Set(); // "YYYY-MM-DD|HH"
-  let farmsOrder = []; // [{farmId, label, ...}]
-  let hfMode = 'new';
+  let farmsOrder = [];
   let isFullscreen = false;
   let busy = false;
+  let loadingFarms = false;
   let wtQuerySeq = 0;
   let activeFarmId = '';
   let farmManualMode = false;
@@ -66,41 +64,6 @@
 
   function fmtDate(dt) {
     return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-  }
-
-  // 初始化小时下拉 00~23；默认日期为昨天（HDFS 当天数据通常尚未落盘）
-  if (selHour) {
-    const opts = [];
-    for (let h = 0; h < 24; h++) {
-      const hs = String(h).padStart(2, '0');
-      opts.push(new Option(`${hs}:00`, hs));
-    }
-    selHour.replaceChildren(...opts);
-    selHour.value = '12';
-  }
-  if (inpDay && !inpDay.value) {
-    const d = new Date(Date.now() - 86400 * 1000);
-    inpDay.value = fmtDate(d);
-  }
-
-  // 读取持久化配置
-  try {
-    const savedUid = localStorage.getItem(UID_STORAGE_KEY);
-    if (savedUid && inpUid) inpUid.value = savedUid;
-    const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
-    if (savedMode === 'new' || savedMode === 'legacy') hfMode = savedMode;
-  } catch (e) {}
-
-  function setStatus(msg, cls) {
-    if (!statusEl) return;
-    statusEl.textContent = msg;
-    statusEl.className = 'ol-status hf-status' + (cls ? ' ' + cls : '');
-  }
-
-  function setHint(el, msg, cls) {
-    if (!el) return;
-    el.textContent = msg || '';
-    el.className = 'hf-inline-hint' + (cls ? ' ' + cls : '');
   }
 
   function fmtBytes(n) {
@@ -111,39 +74,34 @@
     return b + ' B';
   }
 
-  function applyMode(mode) {
-    hfMode = mode === 'new' ? 'new' : 'legacy';
-    try { localStorage.setItem(MODE_STORAGE_KEY, hfMode); } catch (e) {}
-    if (modeSwitch) {
-      modeSwitch.querySelectorAll('[data-hfmode]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.hfmode === hfMode);
-      });
-    }
-    if (selRange) {
-      if (hfMode === 'new') {
-        selRange.dataset.prevVal = selRange.value;
-        selRange.value = '';
-        selRange.disabled = true;
-      } else {
-        selRange.disabled = false;
-        if (selRange.dataset.prevVal !== undefined) selRange.value = selRange.dataset.prevVal;
-      }
-    }
-    if (modeHintEl) {
-      modeHintEl.textContent = hfMode === 'new'
-        ? '新链路固定按整小时备文件到独立 FTP 网关（约 20 MB/h），下载后自动清理服务端临时文件'
-        : '旧链路支持 10 分钟段（约 4.3 MB）或整小时（约 20 MB），单次请求即返回';
-    }
-    updateFilenamePreview();
+  function setStatus(msg, cls) {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    statusEl.className = 'ol-status hf-status' + (cls ? ' ' + cls : '');
   }
-  applyMode(hfMode);
 
-  if (modeSwitch) {
-    modeSwitch.addEventListener('click', (ev) => {
-      const btn = ev.target && ev.target.closest ? ev.target.closest('[data-hfmode]') : null;
-      if (!btn) return;
-      applyMode(btn.dataset.hfmode);
-    });
+  // 初始化小时下拉 00~23；默认日期为昨天
+  if (selHour) {
+    const opts = [];
+    for (let h = 0; h < 24; h++) {
+      const hs = String(h).padStart(2, '0');
+      opts.push(new Option(`${hs}:00`, hs));
+    }
+    selHour.replaceChildren(...opts);
+    selHour.value = '12';
+  }
+  if (inpDay && !inpDay.value) {
+    inpDay.value = fmtDate(new Date(Date.now() - 86400 * 1000));
+  }
+
+  function parseGranularity() {
+    const v = selGran ? selGran.value : 'new';
+    if (v === 'legacy_hour') return { mode: 'legacy', rangeIdx: null };
+    if (v && v.startsWith('legacy_')) {
+      const idx = parseInt(v.slice(7), 10);
+      return { mode: 'legacy', rangeIdx: Number.isNaN(idx) ? null : idx };
+    }
+    return { mode: 'new', rangeIdx: null };
   }
 
   function activateTab(tabName) {
@@ -155,7 +113,7 @@
     if (paneManual) paneManual.classList.toggle('active', tabName === 'manual');
     if (paneFilename) paneFilename.classList.toggle('active', tabName === 'filename');
     if (paneCache) paneCache.classList.toggle('active', tabName === 'cache');
-    if (tabName === 'cache') refreshCache();
+    if (tabName === 'cache') refreshCache(true);
   }
   if (tabsEl) {
     tabsEl.addEventListener('click', (ev) => {
@@ -171,19 +129,6 @@
       btnFullscreen.setAttribute('aria-pressed', String(isFullscreen));
       btnFullscreen.textContent = isFullscreen ? '🗗 还原' : '⛶ 全屏';
     });
-  }
-
-  function getUid(silent) {
-    const uid = (inpUid && inpUid.value || '').trim();
-    if (!/^\d{8}$/.test(uid)) {
-      if (!silent) {
-        setStatus('请输入 8 位纯数字工号（如 12601305）', 'err');
-        if (inpUid) inpUid.focus();
-      }
-      return null;
-    }
-    try { localStorage.setItem(UID_STORAGE_KEY, uid); } catch (e) {}
-    return uid;
   }
 
   function extractFarmId(text) {
@@ -207,24 +152,55 @@
     updateBatchBtn();
   }
 
+  function showWtMeta(msg, cls, recentDays) {
+    if (!wtMetaEl) return;
+    const days = Array.isArray(recentDays) ? recentDays : [];
+    if (!msg && !days.length) {
+      wtMetaEl.hidden = true;
+      wtMetaEl.innerHTML = '';
+      return;
+    }
+    wtMetaEl.hidden = false;
+    wtMetaEl.className = 'hf-target-meta' + (cls ? ' ' + cls : '');
+    wtMetaEl.textContent = '';
+    if (msg) wtMetaEl.appendChild(document.createTextNode(msg));
+    if (days.length) {
+      const pick = days.slice(-5).reverse();
+      wtMetaEl.appendChild(document.createTextNode(msg ? ' · 近期有数据：' : '近期有数据：'));
+      pick.forEach((ds) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'hf-date-pill ol-mono';
+        b.textContent = ds;
+        b.title = `填入日期 ${ds} 并查询该日可用小时`;
+        b.addEventListener('click', () => {
+          if (inpDay) inpDay.value = ds;
+          if (getSelectedFarmId() && getSelectedWtId()) {
+            queryAvailableHours();
+          } else {
+            setStatus(`已将日期设为 ${ds}`);
+          }
+        });
+        wtMetaEl.appendChild(b);
+      });
+    }
+  }
+
   function renderFarmSelect(keepFarmId) {
     if (!selFarm) return;
     const kw = (inpFarmFilter && inpFarmFilter.value || '').trim().toLowerCase();
     const keepId = keepFarmId !== undefined ? keepFarmId : (farmManualMode ? '' : activeFarmId);
     const filtered = kw
-      ? farmsOrder.filter((f) => {
-          const txt = `${f.farmId || ''} ${f.label || ''}`.toLowerCase();
-          return txt.includes(kw);
-        })
+      ? farmsOrder.filter((f) => `${f.farmId || ''} ${f.label || ''}`.toLowerCase().includes(kw))
       : farmsOrder.slice();
 
     const opts = [];
-    const phText = farmsOrder.length
-      ? (kw ? `-- 匹配到 ${filtered.length} / ${farmsOrder.length} 个风场 --` : `-- 请选择风场（共 ${farmsOrder.length} 个） --`)
-      : '-- 请先加载风场或选手动输入 --';
-    opts.push(new Option(phText, ''));
+    const ph = farmsOrder.length
+      ? (kw ? `-- 匹配 ${filtered.length} / ${farmsOrder.length} 个风场 --` : `-- 请选择风场（共 ${farmsOrder.length} 个） --`)
+      : (loadingFarms ? '正在加载风场…' : '-- 暂无风场，可点手动输入 --');
+    opts.push(new Option(ph, ''));
 
-    // 如果当前已选风场不在筛选结果里，置顶保留以免筛选时丢失当前选中状态
+    // 保留当前已选风场，避免筛选关键词时意外丢失
     if (keepId && farmsMap.has(keepId) && !filtered.some((f) => f.farmId === keepId)) {
       const kf = farmsMap.get(keepId);
       const cnt = Array.isArray(kf.turbines) && kf.turbines.length ? ` (${kf.turbines.length}台)` : '';
@@ -245,24 +221,20 @@
     } else {
       selFarm.value = '';
     }
-    if (farmHintEl) {
-      if (!farmsOrder.length) {
-        setHint(farmHintEl, '加载风场后可下拉自由切换，选定后自动查询机组');
-      } else if (kw) {
-        setHint(farmHintEl, `筛选「${kw}」命中 ${filtered.length} / ${farmsOrder.length} 个风场（清空可看全部）`);
-      } else {
-        setHint(farmHintEl, `共 ${farmsOrder.length} 个风场，选完机组仍可随时切换`);
-      }
-    }
+    return filtered;
   }
 
   function renderWtSelect(turbines, placeholderText, preferredWt) {
     if (!selWt) return;
     const list = Array.isArray(turbines) ? turbines : [];
     const opts = [];
-    opts.push(new Option(placeholderText || (list.length ? `-- 请选择机组（共 ${list.length} 台） --` : '-- 暂无机组，可点右上「↻ 查机组」或手动输入 --'), ''));
+    opts.push(new Option(
+      placeholderText || (list.length ? `-- 选择机组（${list.length}台） --` : '-- 暂无机组，可点「↻ 查近期」或手动输入 --'),
+      '',
+    ));
     list.forEach((w) => {
-      opts.push(new Option(`机组 ${w} (H${w.length === 3 && w.startsWith('0') ? w.slice(1) : w})`, w));
+      const hCode = w.length === 3 && w.startsWith('0') ? w.slice(1) : w;
+      opts.push(new Option(`${w}  (H${hCode})`, w));
     });
     opts.push(new Option('✎ 手动输入机组编号…', MANUAL_OPT));
     selWt.replaceChildren(...opts);
@@ -277,99 +249,71 @@
     }
   }
 
-  function renderWtHintWithLatest(baseMsg, latestDay) {
-    if (!wtHintEl) return;
-    wtHintEl.className = 'hf-inline-hint';
-    wtHintEl.textContent = '';
-    wtHintEl.appendChild(document.createTextNode(baseMsg));
-    if (latestDay) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'hf-mini-link hf-jump-day';
-      btn.textContent = `最新 ${latestDay}（点此填入）`;
-      btn.title = `将日期设为 ${latestDay}`;
-      btn.addEventListener('click', () => {
-        if (inpDay) inpDay.value = latestDay;
-        setStatus(`已将日期设为 ${latestDay}，可点击「🔎 查询可用小时」或直接获取`);
-      });
-      wtHintEl.appendChild(document.createTextNode(' · '));
-      wtHintEl.appendChild(btn);
-    }
-  }
-
   async function queryTurbinesByCompleteness(fid, forceRefresh) {
-    const uid = getUid(true);
-    if (!uid || !fid) {
-      renderWtSelect([], '-- 请先输入 8 位工号并加载风场 --');
-      setHint(wtHintEl, '未填写有效 8 位工号，可切换「手动输入机组编号」');
-      return;
-    }
+    if (!fid) return;
     const seq = ++wtQuerySeq;
     const farm = farmsMap.get(fid);
     if (!forceRefresh && farm && farm._compLoaded && Array.isArray(farm.turbines) && farm.turbines.length) {
       renderWtSelect(farm.turbines);
-      renderWtHintWithLatest(`已加载 ${farm.turbines.length} 台机组`, farm.latestDay);
+      showWtMeta(`${fid} 共 ${farm.turbines.length} 台机组`, '', farm.days);
       return;
     }
 
-    // 查询范围：以当前日期为结束（不超过今天）往前 30 天
     const today = new Date();
     const selDayStr = inpDay && inpDay.value ? inpDay.value : fmtDate(today);
     const dSel = new Date(selDayStr + 'T00:00:00');
     const dEnd = isNaN(dSel.getTime()) || dSel > today ? today : dSel;
     const dStart = new Date(dEnd.getTime() - 29 * 86400 * 1000);
 
-    // 注意：仅禁用机组下拉，不禁用风场下拉，确保用户可随时切换其他风场
+    // 仅禁用机组下拉，不禁用风场下拉，保证随时可切换风场
     if (selWt) selWt.disabled = true;
     if (btnRefreshWts) btnRefreshWts.disabled = true;
     renderWtSelect([], `正在查询 ${fid} 机组…`);
-    setHint(wtHintEl, `正在自动查询 ${fid} 近 30 天有数据的机组…`, 'is-loading');
+    showWtMeta(`正在查询 ${fid} 近 30 天有数据的机组…`, 'is-loading');
 
     try {
       const resp = await apiWithTimeout('/api/hf/completeness', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: uid,
           farmId: fid,
           startDate: fmtDate(dStart),
           endDate: fmtDate(dEnd),
         }),
       }, 30000);
-      if (seq !== wtQuerySeq) return; // 用户已切换风场，丢弃过期响应
+      if (seq !== wtQuerySeq) return;
 
       const wts = Array.isArray(resp.turbines) ? resp.turbines : [];
+      const days = Array.isArray(resp.days) ? resp.days : [];
       const latestDay = resp.latestDay || '';
       const entry = farm || { farmId: fid, label: fid, turbines: [] };
       const mergedWts = wts.length ? wts : (Array.isArray(entry.turbines) ? entry.turbines : []);
       entry.turbines = mergedWts;
       entry.latestDay = latestDay;
-      entry.days = Array.isArray(resp.days) ? resp.days : [];
+      entry.days = days;
       entry._compLoaded = true;
-      if (!farmsMap.has(fid)) {
-        farmsMap.set(fid, entry);
-      }
+      if (!farmsMap.has(fid)) farmsMap.set(fid, entry);
 
       if (mergedWts.length) {
         renderWtSelect(mergedWts);
         if (wts.length) {
-          renderWtHintWithLatest(`近 30 天有数据：${wts.length} 台机组`, latestDay);
-          setStatus(`风场 ${fid} 自动查询完成：${wts.length} 台可用机组` + (latestDay ? `，最新数据 ${latestDay}` : ''), 'ok');
+          showWtMeta(`近 30 天有数据 ${wts.length} 台`, '', days);
+          setStatus(`风场 ${fid} 已加载 ${wts.length} 台近期有数据机组` + (latestDay ? `（最新 ${latestDay}）` : ''), 'ok');
         } else {
-          renderWtHintWithLatest(`近 30 天未发现数据，保留原清单 ${mergedWts.length} 台`, latestDay);
-          setStatus(`风场 ${fid} 在 ${fmtDate(dStart)}~${fmtDate(dEnd)} 未查到高频数据，可调整日期后点「↻ 查机组」`, 'err');
+          showWtMeta(`近 30 天（${fmtDate(dStart)}~${fmtDate(dEnd)}）暂无数据，已保留原 ${mergedWts.length} 台清单`, 'is-err');
+          setStatus(`风场 ${fid} 近 30 天无高频数据，可调整日期后再查`, 'err');
         }
       } else {
-        renderWtSelect([], '-- 近 30 天无机组数据 --');
-        setHint(wtHintEl, `近 30 天（${fmtDate(dStart)}~${fmtDate(dEnd)}）未查到机组，可调整日期点「↻ 查机组」或选手动输入`, 'is-err');
-        setStatus(`风场 ${fid} 近 30 天未查到可用机组，请尝试调整日期`, 'err');
+        renderWtSelect([], '近 30 天无机组数据');
+        showWtMeta(`近 30 天（${fmtDate(dStart)}~${fmtDate(dEnd)}）未查到机组，可改日期点「↻ 查近期有数据」或手动输入`, 'is-err');
+        setStatus(`风场 ${fid} 近 30 天未查到可用机组`, 'err');
       }
       renderFarmSelect(fid);
     } catch (err) {
       if (seq !== wtQuerySeq) return;
       const fallbackWts = farm && Array.isArray(farm.turbines) ? farm.turbines : [];
       renderWtSelect(fallbackWts);
-      setHint(wtHintEl, '查询机组失败：' + err.message + '（可手动输入或点 ↻ 重试）', 'is-err');
+      showWtMeta('查询机组失败：' + err.message, 'is-err');
       setStatus('查询风场机组失败：' + err.message, 'err');
     } finally {
       if (seq === wtQuerySeq) {
@@ -380,14 +324,13 @@
   }
 
   function handleFarmSelected(fid, isManual) {
-    wtQuerySeq++; // 作废上一次未完成的机组查询
+    wtQuerySeq++;
     clearHoursBox();
     farmManualMode = !!isManual;
     if (inpFarm) inpFarm.hidden = !farmManualMode;
     if (selWt) selWt.disabled = false;
     if (btnRefreshWts) btnRefreshWts.disabled = false;
 
-    // 切换风场时退出机组手动模式，优先展示该风场机组下拉
     wtManualMode = false;
     if (inpWt) {
       inpWt.hidden = true;
@@ -396,8 +339,8 @@
 
     activeFarmId = fid;
     if (!fid) {
-      renderWtSelect([], '-- 请先选择风场 --');
-      setHint(wtHintEl, '选定风场后自动加载该风场机组列表');
+      renderWtSelect([], '请先选择风场');
+      showWtMeta('');
       return;
     }
 
@@ -405,11 +348,10 @@
     const cachedWts = farm && Array.isArray(farm.turbines) ? farm.turbines : [];
     if (cachedWts.length) {
       renderWtSelect(cachedWts);
-      renderWtHintWithLatest(`已加载 ${cachedWts.length} 台机组（点右上 ↻ 可查近期有数据）`, farm.latestDay || '');
+      showWtMeta(`${fid} 已加载 ${cachedWts.length} 台机组`, '', farm.days);
       const curWt = getSelectedWtId();
-      setStatus(`已选风场 ${fid}` + (curWt ? ` · 默认机组 ${curWt}` : '') + '，可继续切换风场或点「🔎 查询可用小时」', 'ok');
+      setStatus(`已选 ${fid}` + (curWt ? ` / 机组 ${curWt}` : '') + '，可点「查询可用小时」或直接获取', 'ok');
     } else {
-      // showFarmNums 未带回该风场机组列表 → 自动调用 completeness 查询
       queryTurbinesByCompleteness(fid, false);
     }
   }
@@ -428,8 +370,7 @@
 
   if (inpFarm) {
     inpFarm.addEventListener('change', () => {
-      if (!farmManualMode) return;
-      handleFarmSelected(extractFarmId(inpFarm.value), true);
+      if (farmManualMode) handleFarmSelected(extractFarmId(inpFarm.value), true);
     });
     inpFarm.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && farmManualMode) {
@@ -442,6 +383,20 @@
   if (inpFarmFilter) {
     inpFarmFilter.addEventListener('input', () => {
       renderFarmSelect();
+    });
+    inpFarmFilter.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const kw = inpFarmFilter.value.trim().toUpperCase();
+        const list = renderFarmSelect() || [];
+        const exact = list.find((f) => f.farmId === kw);
+        const target = exact || (list.length === 1 ? list[0] : null);
+        if (target && selFarm) {
+          farmManualMode = false;
+          selFarm.value = target.farmId;
+          handleFarmSelected(target.farmId, false);
+        }
+      }
     });
   }
 
@@ -459,9 +414,7 @@
         if (inpWt) inpWt.hidden = true;
         const fid = getSelectedFarmId();
         const wid = getSelectedWtId();
-        if (fid && wid) {
-          setStatus(`已选 ${fid} / 机组 ${wid}（仍可随时切换风场）`);
-        }
+        if (fid && wid) setStatus(`已选 ${fid} / 机组 ${wid}`);
       }
     });
   }
@@ -470,10 +423,9 @@
     btnRefreshWts.addEventListener('click', () => {
       const fid = getSelectedFarmId();
       if (!fid) {
-        setStatus('请先选择或输入风场编号', 'err');
+        setStatus('请先选择风场', 'err');
         return;
       }
-      if (!getUid(false)) return;
       wtManualMode = false;
       if (inpWt) inpWt.hidden = true;
       queryTurbinesByCompleteness(fid, true);
@@ -482,22 +434,23 @@
 
   function setBusy(on) {
     busy = !!on;
-    [btnLoadFarms, btnQueryHours, btnFetchManual, btnFetchBatch, btnFetchName].forEach((b) => {
+    [btnQueryHours, btnFetchManual, btnFetchBatch, btnFetchName, btnPrevWeek, btnNextWeek].forEach((b) => {
       if (b) b.disabled = busy;
     });
     if (!busy && btnFetchBatch) btnFetchBatch.disabled = selectedHours.size === 0;
   }
 
-  async function loadFarms(autoTriggered) {
-    const uid = getUid(!!autoTriggered);
-    if (!uid || busy) return;
-    setBusy(true);
-    setStatus('正在校验工号并拉取风场与机组清单…');
+  async function loadFarms(silent) {
+    if (loadingFarms) return;
+    loadingFarms = true;
+    if (btnLoadFarms) btnLoadFarms.disabled = true;
+    if (farmStatEl) farmStatEl.textContent = '正在加载风场…';
+    if (!farmsOrder.length) renderFarmSelect();
     try {
       const resp = await apiWithTimeout('/api/hf/farms', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: uid }),
+        body: '{}',
       }, 20000);
       farmsMap.clear();
       farmsOrder = [];
@@ -518,33 +471,24 @@
       if (farmStatEl) farmStatEl.textContent = `已加载 ${farmsOrder.length} 个风场`;
       const keepFid = activeFarmId && farmsMap.has(activeFarmId) ? activeFarmId : '';
       renderFarmSelect(keepFid);
-      setStatus(
-        farmsOrder.length
-          ? `工号 ${uid} 校验成功，共 ${farmsOrder.length} 个可访问风场，请选择风场自动加载机组`
-          : `工号 ${uid} 校验成功，但未返回任何可访问风场`,
-        farmsOrder.length ? 'ok' : 'err',
-      );
+      if (!silent) {
+        setStatus(`风场列表已更新（共 ${farmsOrder.length} 个）`, 'ok');
+      }
       if (keepFid) {
         const f = farmsMap.get(keepFid);
         if (f.turbines.length) renderWtSelect(f.turbines, undefined, getSelectedWtId());
       }
     } catch (err) {
-      if (farmStatEl) farmStatEl.textContent = '加载失败';
-      setStatus('加载风场失败：' + err.message, 'err');
-      if (!autoTriggered) toast('HF 加载风场失败：' + err.message, true);
+      if (farmStatEl) farmStatEl.textContent = '风场加载失败';
+      setStatus('加载风场失败：' + err.message + '（也可在下拉选「手动输入风场编号」）', 'err');
+      if (!silent) toast('HF 加载风场失败：' + err.message, true);
     } finally {
-      setBusy(false);
+      loadingFarms = false;
+      if (btnLoadFarms) btnLoadFarms.disabled = false;
+      if (!farmsOrder.length) renderFarmSelect();
     }
   }
   if (btnLoadFarms) btnLoadFarms.addEventListener('click', () => loadFarms(false));
-  if (inpUid) {
-    inpUid.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        loadFarms(false);
-      }
-    });
-  }
 
   function updateBatchBtn() {
     const n = selectedHours.size;
@@ -552,9 +496,21 @@
     if (btnFetchBatch) btnFetchBatch.disabled = busy || n === 0;
   }
 
+  function shiftDayAndQuery(deltaDays) {
+    if (!inpDay || !inpDay.value || busy) return;
+    const d0 = new Date(inpDay.value + 'T00:00:00');
+    if (isNaN(d0.getTime())) return;
+    const next = new Date(d0.getTime() + deltaDays * 86400 * 1000);
+    const today = new Date();
+    const clamped = next > today ? today : next;
+    inpDay.value = fmtDate(clamped);
+    queryAvailableHours();
+  }
+  if (btnPrevWeek) btnPrevWeek.addEventListener('click', () => shiftDayAndQuery(-7));
+  if (btnNextWeek) btnNextWeek.addEventListener('click', () => shiftDayAndQuery(7));
+
   async function queryAvailableHours() {
-    const uid = getUid();
-    if (!uid || busy) return;
+    if (busy) return;
     const farmId = getSelectedFarmId();
     const wtId = getSelectedWtId();
     const dayStr = inpDay ? inpDay.value : '';
@@ -562,7 +518,6 @@
       setStatus('请先选择风场、机组和日期', 'err');
       return;
     }
-    // 默认查询所选日期前后共 7 天（<= 7 天限制）
     const d0 = new Date(dayStr + 'T00:00:00');
     const dStart = new Date(d0.getTime() - 3 * 86400 * 1000);
     const dEnd = new Date(d0.getTime() + 3 * 86400 * 1000);
@@ -570,13 +525,12 @@
     const endClamped = dEnd > today ? today : dEnd;
 
     setBusy(true);
-    setStatus(`正在查询 ${farmId} 机组 ${wtId} 在 ${fmtDate(dStart)} ~ ${fmtDate(endClamped)} 的可用小时…`);
+    setStatus(`正在查询 ${farmId} / 机组 ${wtId}（${fmtDate(dStart)} ~ ${fmtDate(endClamped)}）可用小时…`);
     try {
       const resp = await apiWithTimeout('/api/hf/hours', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: uid,
           farmId,
           wtId,
           startDate: fmtDate(dStart),
@@ -587,31 +541,45 @@
       const byDay = resp.byDay || {};
       const days = Object.keys(byDay).sort();
       if (hoursBox) hoursBox.hidden = false;
-      if (hoursTitle) hoursTitle.textContent = `可用小时（${resp.farmId} / 机组 ${resp.wtId}，共 ${resp.total || 0} 小时 · 单击勾选批量下载，双击回填）`;
+      if (hoursTitle) {
+        hoursTitle.textContent = `${resp.farmId} / ${resp.wtId}（${fmtDate(dStart)} ~ ${fmtDate(endClamped)}，共 ${resp.total || 0} 小时 · 单击勾选，双击回填）`;
+      }
       if (!hoursList) return;
       if (!days.length) {
-        hoursList.innerHTML = '<div class="hf-hint">该时间窗内未查到可用高频数据小时</div>';
-        setStatus('未查到可用高频小时数据（可更换日期或点右上「↻ 查机组」查看最新数据日期）', 'err');
+        hoursList.innerHTML = '<div class="hf-hint">该 7 天窗口内无可用高频小时，可点右上「◀ 前7天 / 后7天 ▶」或「↻ 查近期有数据」</div>';
+        setStatus(`${fmtDate(dStart)} ~ ${fmtDate(endClamped)} 未查到可用小时`, 'err');
         updateBatchBtn();
         return;
       }
       const frag = document.createDocumentFragment();
       days.forEach((ds) => {
+        const hrs = byDay[ds] || [];
         const row = document.createElement('div');
         row.className = 'hf-day-row';
+
+        const side = document.createElement('div');
+        side.className = 'hf-day-side';
         const lbl = document.createElement('span');
         lbl.className = 'hf-day-lbl ol-mono';
         lbl.textContent = ds;
-        row.appendChild(lbl);
+        const btnAll = document.createElement('button');
+        btnAll.type = 'button';
+        btnAll.className = 'hf-day-all';
+        btnAll.textContent = '全选';
+        btnAll.title = `全选/取消 ${ds} 当日全部小时`;
+        side.append(lbl, btnAll);
+        row.appendChild(side);
+
         const chips = document.createElement('div');
         chips.className = 'hf-hr-chips';
-        (byDay[ds] || []).forEach((hh) => {
+        const dayBtns = [];
+        hrs.forEach((hh) => {
           const hKey = `${ds}|${hh}`;
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'pill hf-hr-chip';
           btn.textContent = hh + '时';
-          btn.title = '单击勾选批量下载，双击填入上方日期与小时';
+          btn.title = '单击勾选批量获取，双击填入上方日期与小时';
           btn.addEventListener('click', () => {
             if (selectedHours.has(hKey)) {
               selectedHours.delete(hKey);
@@ -625,15 +593,32 @@
           btn.addEventListener('dblclick', () => {
             if (inpDay) inpDay.value = ds;
             if (selHour) selHour.value = hh;
+            setStatus(`已填入 ${ds} ${hh}:00，点击「获取高频文件」即可下载`, 'ok');
           });
+          dayBtns.push({ hKey, btn });
           chips.appendChild(btn);
         });
+
+        btnAll.addEventListener('click', () => {
+          const allOn = dayBtns.every((x) => selectedHours.has(x.hKey));
+          dayBtns.forEach((x) => {
+            if (allOn) {
+              selectedHours.delete(x.hKey);
+              x.btn.classList.remove('active');
+            } else {
+              selectedHours.add(x.hKey);
+              x.btn.classList.add('active');
+            }
+          });
+          updateBatchBtn();
+        });
+
         row.appendChild(chips);
         frag.appendChild(row);
       });
       hoursList.replaceChildren(frag);
       updateBatchBtn();
-      setStatus(`查询完成：共找到 ${resp.total || 0} 个可用小时`, 'ok');
+      setStatus(`查到 ${resp.total || 0} 个可用小时：单击勾选批量获取，双击填入上方时间`, 'ok');
     } catch (err) {
       setStatus('查询可用小时失败：' + err.message, 'err');
     } finally {
@@ -661,11 +646,9 @@
     files.forEach((f) => {
       const card = document.createElement('div');
       card.className = 'hf-res-item';
-      const tags = [];
-      tags.push(f.mode === 'new' ? '新链路' : '旧链路');
-      tags.push(fmtBytes(f.fileSize));
-      if (f.cached) tags.push('命中本地缓存');
-      if (f.mode === 'new') tags.push(f.cleaned ? '已清理网关临时文件' : '网关清理待确认');
+      const tags = [f.mode === 'new' ? '新链路' : '旧链路', fmtBytes(f.fileSize)];
+      if (f.cached) tags.push('命中缓存');
+      if (f.mode === 'new' && f.cleaned) tags.push('已清理临时文件');
       card.innerHTML = `<div class="hf-res-main">`
         + `<div class="hf-res-name ol-mono">${esc(f.filename)}</div>`
         + `<div class="hf-res-meta">${esc(tags.join(' · '))}</div>`
@@ -684,12 +667,6 @@
       div.textContent = '⚠ ' + em;
       items.push(div);
     });
-    if (!resp.parquetEngine && files.length) {
-      const note = document.createElement('div');
-      note.className = 'hf-hint';
-      note.textContent = '提示：当前后端环境未安装 pyarrow/pandas，已缓存并可下载 .parquet 文件到电脑使用外部工具解析。';
-      items.push(note);
-    }
     resultsEl.replaceChildren(...items);
     resultsEl.hidden = false;
   }
@@ -697,7 +674,7 @@
   async function runFetch(payload, labelDesc) {
     if (busy) return;
     setBusy(true);
-    setStatus(`正在获取高频文件（${labelDesc}），HDFS 备文件可能需要数秒至数十秒…`);
+    setStatus(`正在获取高频文件（${labelDesc}），请稍候…`);
     try {
       const resp = await apiWithTimeout('/api/hf/fetch', {
         method: 'POST',
@@ -710,18 +687,14 @@
       setStatus(
         errCnt
           ? `完成：成功 ${cnt} 个，失败 ${errCnt} 个（详情见下方）`
-          : `获取成功：共 ${cnt} 个高频文件（可点击「保存到电脑」或前往「本地已缓存」查看）`,
+          : `获取成功：共 ${cnt} 个高频文件，点击下方「保存到电脑」即可下载`,
         cnt ? 'ok' : 'err',
       );
       if (cnt) toast(`已获取 ${cnt} 个 HF 文件`);
       refreshCache(true);
     } catch (err) {
-      let msg = err.message || String(err);
-      if (/HTTP 500|未获取到高频文件/.test(msg) && !/新链路/.test(msg)) {
-        msg += '（建议：先点「🔎 查询可用小时」确认有数据，或切换为「新链路 (整时推荐)」重试）';
-      }
-      setStatus('获取高频文件失败：' + msg, 'err');
-      toast('HF 获取失败：' + msg, true);
+      setStatus('获取失败：' + (err.message || String(err)), 'err');
+      toast('HF 获取失败：' + (err.message || String(err)), true);
     } finally {
       setBusy(false);
     }
@@ -730,52 +703,37 @@
   if (paneManual) {
     paneManual.addEventListener('submit', (e) => {
       e.preventDefault();
-      const uid = getUid();
-      if (!uid) return;
       const farmId = getSelectedFarmId();
       const wtId = getSelectedWtId();
       const day = inpDay ? inpDay.value : '';
       const hour = selHour ? selHour.value : '';
-      const rangeVal = (selRange && !selRange.disabled) ? selRange.value : '';
-      if (!farmId) {
-        setStatus('请先选择或输入风场编号', 'err');
-        return;
-      }
-      if (!wtId) {
-        setStatus('请先选择或输入机组编号', 'err');
-        return;
-      }
-      if (!day) {
-        setStatus('请选择日期', 'err');
-        return;
-      }
+      if (!farmId) { setStatus('请先选择风场', 'err'); return; }
+      if (!wtId) { setStatus('请先选择机组', 'err'); return; }
+      if (!day) { setStatus('请选择日期', 'err'); return; }
+      const { mode, rangeIdx } = parseGranularity();
       runFetch({
-        userId: uid,
-        mode: hfMode,
+        mode,
         farmId,
         wtId,
         day,
         hour,
-        rangeIdx: rangeVal === '' ? null : parseInt(rangeVal, 10),
+        rangeIdx,
       }, `${farmId} / ${wtId} / ${day} ${hour}时`);
     });
   }
 
   if (btnFetchBatch) {
     btnFetchBatch.addEventListener('click', () => {
-      const uid = getUid();
-      if (!uid || !selectedHours.size) return;
+      if (!selectedHours.size) return;
       const farmId = getSelectedFarmId();
       const wtId = getSelectedWtId();
-      if (!farmId || !wtId) {
-        setStatus('请先确认风场与机组编号', 'err');
-        return;
-      }
+      if (!farmId || !wtId) { setStatus('请先确认风场与机组', 'err'); return; }
       const hours = Array.from(selectedHours).sort().map((k) => {
         const [day, hour] = k.split('|');
         return { day, hour };
       });
-      runFetch({ userId: uid, mode: hfMode, farmId, wtId, hours }, `批量 ${hours.length} 个小时`);
+      // 批量按小时统一走新链路（整小时推荐）
+      runFetch({ mode: 'new', farmId, wtId, hours }, `批量 ${hours.length} 小时`);
     });
   }
 
@@ -784,7 +742,8 @@
     if (!inpFilename || !parsePreview) return;
     const txt = inpFilename.value.trim();
     if (!txt) {
-      parsePreview.innerHTML = '支持 10 分钟段 <code>F278H07_202605151230</code> 与整小时 <code>F278H07_20260515_12.parquet</code> 格式，输入后自动解析预览。';
+      if (nameLegacyWrap) nameLegacyWrap.hidden = true;
+      parsePreview.innerHTML = '粘贴 10 分钟段（<code>F278H07_202605151230</code>）或整小时（<code>F278H07_20260515_12.parquet</code>）文件名，自动识别参数。';
       return;
     }
     const m10 = txt.match(/(F\d+)(H\d+)_(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})/i);
@@ -794,8 +753,10 @@
       const day = `${m10[3]}-${m10[4]}-${m10[5]}`;
       const hh = m10[6];
       const mm = m10[7];
-      parsePreview.innerHTML = `✅ 已识别 10 分钟段：风场 <b>${esc(farm)}</b> · 机组 <b>${esc(wt)}</b> · 日期 <b>${day}</b> · <b>${hh}:${mm}</b> 起 10 分钟`
-        + (hfMode === 'new' ? '（当前为新链路，将自动拉取对应整小时）' : '');
+      if (nameLegacyWrap) nameLegacyWrap.hidden = false;
+      const useLegacy = chkNameLegacy && chkNameLegacy.checked;
+      parsePreview.innerHTML = `✅ 已识别：风场 <b>${esc(farm)}</b> · 机组 <b>${esc(wt)}</b> · <b>${day} ${hh}:${mm}</b>`
+        + (useLegacy ? '（旧链路 · 10分钟段）' : '（新链路 · 对应整小时）');
       return;
     }
     const mh = txt.match(/(F\d+)(H\d+)_(\d{4})(\d{2})(\d{2})_(\d{2})/i);
@@ -804,21 +765,23 @@
       const wt = mh[2].slice(1).padStart(3, '0');
       const day = `${mh[3]}-${mh[4]}-${mh[5]}`;
       const hh = mh[6];
-      parsePreview.innerHTML = `✅ 已识别整小时：风场 <b>${esc(farm)}</b> · 机组 <b>${esc(wt)}</b> · 日期 <b>${day}</b> · <b>${hh}:00 ~ ${String((parseInt(hh, 10) + 1) % 24).padStart(2, '0')}:00</b>`;
+      if (nameLegacyWrap) nameLegacyWrap.hidden = true;
+      parsePreview.innerHTML = `✅ 已识别整小时：风场 <b>${esc(farm)}</b> · 机组 <b>${esc(wt)}</b> · <b>${day} ${hh}:00 ~ ${String((parseInt(hh, 10) + 1) % 24).padStart(2, '0')}:00</b>（新链路）`;
       return;
     }
+    if (nameLegacyWrap) nameLegacyWrap.hidden = true;
     parsePreview.innerHTML = '⚠ 暂未识别格式，示例：<code>F278H07_202605151230</code> 或 <code>F278H07_20260515_12.parquet</code>';
   }
   if (inpFilename) inpFilename.addEventListener('input', updateFilenamePreview);
+  if (chkNameLegacy) chkNameLegacy.addEventListener('change', updateFilenamePreview);
 
   if (paneFilename) {
     paneFilename.addEventListener('submit', (e) => {
       e.preventDefault();
-      const uid = getUid();
-      if (!uid) return;
       const fn = (inpFilename && inpFilename.value || '').trim();
       if (!fn) { setStatus('请输入高频文件名', 'err'); return; }
-      runFetch({ userId: uid, mode: hfMode, filename: fn }, fn);
+      const useLegacy = nameLegacyWrap && !nameLegacyWrap.hidden && chkNameLegacy && chkNameLegacy.checked;
+      runFetch({ mode: useLegacy ? 'legacy' : 'new', filename: fn }, fn);
     });
   }
 
@@ -839,7 +802,7 @@
           + `<td class="ol-mono">${esc(f.filename)}</td>`
           + `<td class="ol-mono">${esc(fmtBytes(f.fileSize))}</td>`
           + `<td class="ol-mono">${esc(f.mtime)}</td>`
-          + `<td style="text-align:center"><a class="btn tiny primary" href="${esc(f.downloadUrl)}" download="${esc(f.filename)}">⬇ 下载</a></td>`;
+          + `<td style="text-align:center"><a class="btn tiny primary" href="${esc(f.downloadUrl)}" download="${esc(f.filename)}">⬇ 保存</a></td>`;
         return tr;
       }));
     } catch (err) {
@@ -852,9 +815,6 @@
     if (typeof closeAllPopovers === 'function') closeAllPopovers();
     openDialogById('hfModal');
     refreshCache(true);
-    // 若本地已保存 8 位工号且尚未加载风场，打开弹窗即自动拉取风场列表
-    if (!farmsOrder.length && getUid(true)) {
-      loadFarms(true);
-    }
+    if (!farmsOrder.length) loadFarms(true);
   });
 })();
