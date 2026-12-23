@@ -438,60 +438,149 @@ def fetch_completeness(user_id, farm_id, start_date, end_date):
     }
 
 
+def _parse_day_hour_token(val, fallback_day=None):
+    """
+    安全解析小时标识，避免把日期年份 2026 误识别成 20 时！
+    支持：
+      - 纯数字 / 整数: 8, "8", "08", "08时", "08:00", "08:00:00"
+      - 带日期字符串: "2026-05-15_12", "hour=2026-05-15_08", "2026-05-15 08:00:00"
+      - 文件名: "F278H07_20260515_12.parquet", "F278H07_202605151230.parquet"
+    返回 (day_str, hour_2digit) 或 (None, None)。
+    """
+    s = str(val if val is not None else '').strip()
+    if not s:
+        return None, None
+
+    # 1) 完整日期 + 小时（优先于纯数字匹配，防止命中年份 "20"）
+    m_full = re.search(r'(\d{4}-\d{2}-\d{2})[_ T](\d{1,2})(?::\d{2}(?::\d{2})?)?\b', s)
+    if m_full:
+        hh = int(m_full.group(2))
+        if 0 <= hh <= 23:
+            return m_full.group(1), str(hh).zfill(2)
+        return None, None
+
+    # 2) 文件名格式 F278H07_20260515_12(.parquet) 或 F278H07_202605151230
+    m_fn_h = _HF_HOUR_RE.search(s)
+    if m_fn_h:
+        ds = '%s-%s-%s' % (m_fn_h.group(3), m_fn_h.group(4), m_fn_h.group(5))
+        hh = int(m_fn_h.group(6))
+        if 0 <= hh <= 23:
+            return ds, str(hh).zfill(2)
+        return None, None
+    m_fn_10 = _HF_10M_RE.search(s)
+    if m_fn_10:
+        ds = '%s-%s-%s' % (m_fn_10.group(3), m_fn_10.group(4), m_fn_10.group(5))
+        hh = int(m_fn_10.group(6))
+        if 0 <= hh <= 23:
+            return ds, str(hh).zfill(2)
+        return None, None
+
+    # 3) 仅小时格式（需有 fallback_day）
+    ds = str(fallback_day or '').strip()[:10]
+    if not _DAY_RE.match(ds):
+        return None, None
+    m_hr = re.fullmatch(r'(?:hour\s*=\s*)?(\d{1,2})(?:(?::\d{2}){1,2}|时|h)?', s, re.IGNORECASE)
+    if m_hr:
+        hh = int(m_hr.group(1))
+        if 0 <= hh <= 23:
+            return ds, str(hh).zfill(2)
+    return None, None
+
+
+def _is_truthy_hour_flag(val):
+    """判断字典值是否表示该小时有数据（过滤 0 / False / '0' / 'false' / 空值）。"""
+    if val is None or val is False:
+        return False
+    if isinstance(val, (int, float)):
+        return val > 0
+    if isinstance(val, str):
+        low = val.strip().lower()
+        return low not in ('', '0', 'false', 'none', 'null', 'no', 'n')
+    if isinstance(val, (list, tuple, set, dict)):
+        return len(val) > 0
+    return True
+
+
 def _extract_hours_from_payload(raw):
-    """尽可能兼容多种 getHighFrequencyHourList 响应格式，提取 (day, hour_str) 列表。"""
+    """尽可能兼容多种 getHighFrequencyHourList 响应格式，准确提取 {day: [HH, ...]}。"""
     inner = raw.get('data') if isinstance(raw, dict) and 'data' in raw else raw
+    if isinstance(inner, str):
+        try:
+            inner = json.loads(inner)
+        except Exception:
+            pass
     found = {}
 
     def _add(day_s, hr_val):
-        ds = str(day_s or '').strip()[:10]
-        if not _DAY_RE.match(ds):
-            return
-        hs = str(hr_val or '').strip()
-        m = re.search(r'(\d{1,2})', hs)
-        if not m:
-            return
-        hh = int(m.group(1))
-        if 0 <= hh <= 23:
-            found.setdefault(ds, set()).add(str(hh).zfill(2))
+        ds, hh = _parse_day_hour_token(hr_val, fallback_day=day_s)
+        if ds and hh:
+            found.setdefault(ds, set()).add(hh)
 
-    if isinstance(inner, dict):
-        for k, v in inner.items():
-            if _DAY_RE.match(str(k)[:10]):
-                if isinstance(v, list):
-                    for h in v:
-                        _add(k, h)
-                elif isinstance(v, dict):
-                    for h in v.keys():
-                        _add(k, h)
-            elif isinstance(v, dict):
-                for dk, dv in v.items():
-                    if _DAY_RE.match(str(dk)[:10]) and isinstance(dv, list):
-                        for h in dv:
-                            _add(dk, h)
-            elif isinstance(v, list):
-                for item in v:
-                    if isinstance(item, dict):
-                        _add(item.get('day') or item.get('date'), item.get('hour') or item.get('hours'))
-                    elif isinstance(item, str):
-                        m = re.search(r'(\d{4}-\d{2}-\d{2})[_ T](\d{1,2})', item)
-                        if m:
-                            _add(m.group(1), m.group(2))
-    elif isinstance(inner, list):
-        for item in inner:
-            if isinstance(item, dict):
-                day_v = item.get('day') or item.get('date')
-                hrs = item.get('hours') if 'hours' in item else item.get('hour')
-                if isinstance(hrs, list):
+    def _walk(node, ctx_day=None):
+        if isinstance(node, dict):
+            # 若是单条记录对象（含 day/date 与 hour/hours）
+            rec_day = node.get('day') or node.get('date')
+            if rec_day and ('hour' in node or 'hours' in node):
+                if 'exists' in node and not _is_truthy_hour_flag(node.get('exists')):
+                    return
+                if 'has_data' in node and not _is_truthy_hour_flag(node.get('has_data')):
+                    return
+                hrs = node.get('hours') if 'hours' in node else node.get('hour')
+                if isinstance(hrs, (list, tuple, set)):
                     for h in hrs:
-                        _add(day_v, h)
+                        _add(rec_day, h)
+                elif isinstance(hrs, dict):
+                    for hk, hv in hrs.items():
+                        if _is_truthy_hour_flag(hv):
+                            _add(rec_day, hk)
                 else:
-                    _add(day_v, hrs)
-            elif isinstance(item, str):
-                m = re.search(r'(\d{4}-\d{2}-\d{2})[_ T](\d{1,2})', item)
-                if m:
-                    _add(m.group(1), m.group(2))
+                    _add(rec_day, hrs)
+                return
 
+            for k, v in node.items():
+                ks = str(k or '').strip()
+                # 键本身就是 YYYY-MM-DD_HH
+                ds_k, hh_k = _parse_day_hour_token(ks)
+                if ds_k and hh_k:
+                    if _is_truthy_hour_flag(v):
+                        found.setdefault(ds_k, set()).add(hh_k)
+                    continue
+                # 键是日期 YYYY-MM-DD
+                if _DAY_RE.match(ks[:10]) and len(ks) == 10:
+                    if isinstance(v, (list, tuple, set)):
+                        for item in v:
+                            if isinstance(item, dict):
+                                _walk(item, ctx_day=ks)
+                            else:
+                                _add(ks, item)
+                    elif isinstance(v, dict):
+                        for hk, hv in v.items():
+                            if isinstance(hv, (list, tuple, set)):
+                                _walk(hv, ctx_day=ks)
+                            elif isinstance(hv, dict):
+                                # 例: {"08": {"exists": true}} 或嵌套结构
+                                if 'exists' in hv or 'has_data' in hv or 'count' in hv or 'size' in hv:
+                                    flag = hv.get('exists', hv.get('has_data', hv.get('count', hv.get('size', True))))
+                                    if _is_truthy_hour_flag(flag):
+                                        _add(ks, hk)
+                                else:
+                                    _walk(hv, ctx_day=ks)
+                            elif _is_truthy_hour_flag(hv):
+                                _add(ks, hk)
+                    elif isinstance(v, (str, int)):
+                        _add(ks, v)
+                    continue
+                # 其它嵌套键（如 farm_id / wt_id / hours / list / items）
+                if isinstance(v, (dict, list, tuple, set)):
+                    _walk(v, ctx_day=ctx_day)
+        elif isinstance(node, (list, tuple, set)):
+            for item in node:
+                if isinstance(item, dict):
+                    _walk(item, ctx_day=ctx_day)
+                else:
+                    _add(ctx_day, item)
+
+    _walk(inner)
     return {d: sorted(hs) for d, hs in sorted(found.items())}
 
 
@@ -866,7 +955,14 @@ def fetch_hf_new_hour(user_id, farm_id, wt_id, day_str, hour):
         'enable_ftp': False,
     }
     raw = _d2x_request('POST', '/prepareHighFrequencyFtpFile', payload, double_encode=False, timeout=180.0)
-    _check_envelope(raw, '新链路备高频文件失败')
+    try:
+        _check_envelope(raw, '新链路备高频文件失败（%s / %s / %s %s时）' % (fid, wid, d.isoformat(), hh))
+    except HFDataError:
+        _logger.warning(
+            'prepareHighFrequencyFtpFile 业务失败: farm=%s wt=%s day=%s hour=%s resp=%s',
+            fid, wid, d.isoformat(), hh, _safe_log_payload(raw) if isinstance(raw, dict) else str(raw)[:200],
+        )
+        raise
     inner = raw.get('data') if isinstance(raw, dict) and isinstance(raw.get('data'), dict) else raw
     if not isinstance(inner, dict):
         raise HFDataError('新链路响应格式异常', 502)
