@@ -1553,6 +1553,51 @@ dialog.online-dialog.is-fullscreen{
   padding: 9px 11px; max-height: 230px; overflow: auto;
   background: var(--bg, #fff);
 }
+.hf-comp-box {
+  border: 1px solid var(--border, #cbd5e1); border-radius: 8px;
+  padding: 9px 11px; background: var(--bg, #fff);
+}
+.hf-comp-legend {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 11px; color: var(--text-dim, #64748b); margin-right: 4px;
+}
+.hf-lg-on, .hf-lg-off {
+  display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+}
+.hf-lg-on { background: #22c55e; }
+.hf-lg-off { background: rgba(148, 163, 184, 0.22); border: 1px solid rgba(148, 163, 184, 0.35); }
+.hf-comp-grid-wrap { max-height: 230px; overflow: auto; }
+.hf-comp-table { border-collapse: separate; border-spacing: 2px; width: max-content; min-width: 100%; }
+.hf-comp-table th, .hf-comp-table td { padding: 0; text-align: center; }
+.hf-comp-th-wt {
+  position: sticky; left: 0; z-index: 2; background: var(--bg, #fff);
+  min-width: 58px; font-size: 10.5px; color: var(--text-dim, #64748b); text-align: left; padding-right: 6px;
+}
+.hf-comp-th-day {
+  font-size: 9.5px; font-weight: 500; color: var(--text-dim, #64748b);
+  min-width: 18px; padding-bottom: 3px; cursor: pointer; user-select: none;
+}
+.hf-comp-th-day:hover { color: var(--accent, #2563eb); }
+.hf-comp-wt-lbl {
+  position: sticky; left: 0; z-index: 1; background: var(--bg, #fff);
+  font-size: 11px; color: var(--text, #0f172a); text-align: left; padding-right: 6px;
+  white-space: nowrap; cursor: pointer;
+}
+.hf-comp-wt-lbl.is-cur { color: var(--accent, #2563eb); font-weight: 700; }
+.hf-comp-cell {
+  display: block; width: 100%; min-width: 16px; height: 15px; border-radius: 3px;
+  border: 1px solid transparent; padding: 0;
+}
+.hf-comp-cell.is-off {
+  background: rgba(148, 163, 184, 0.16); cursor: default;
+}
+.hf-comp-cell.is-on {
+  background: #22c55e; cursor: pointer; transition: transform 0.08s ease, filter 0.08s ease;
+}
+.hf-comp-cell.is-on:hover { filter: brightness(1.08); transform: scale(1.12); }
+.hf-comp-cell.is-cur {
+  outline: 2px solid var(--accent, #2563eb); outline-offset: 0;
+}
 .hf-hours-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; margin-bottom: 8px; }
 .hf-hours-title { font-weight: 600; }
 .hf-hours-acts { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }

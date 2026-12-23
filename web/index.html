@@ -570,7 +570,6 @@
           <div class="ol-field">
             <div class="hf-lbl-row">
               <span>机组</span>
-              <button type="button" class="hf-mini-link" id="btnHfRefreshWts" title="查询该风场近期有高频数据的机组与最新日期">↻ 查近期有数据</button>
             </div>
             <select id="hfWtSelect" class="mini-select hf-select" aria-label="选择机组">
               <option value="">请先选择风场</option>
@@ -609,10 +608,25 @@
           </label>
         </div>
         <div class="hf-actions-row">
+          <button type="button" class="btn tiny" id="btnHfCompleteness" title="查看该风场近 30 天各机组高频数据完整度热力图，点击绿色格子可直接查可用小时">📊 数据完整度 (30天)</button>
           <button type="button" class="btn tiny" id="btnHfQueryHours" title="查询所选日期前后 7 天内有高频数据的小时，避免空时段报错">🔎 查询可用小时 (前后7天)</button>
           <span class="hf-spacer"></span>
           <button type="submit" class="btn primary tiny hf-submit" id="btnHfFetchManual">⬇ 获取高频文件</button>
         </div>
+      </div>
+
+      <!-- 数据完整度可视化热力图（机组 × 日期，点击绿格直接定位并查可用小时） -->
+      <div class="hf-comp-box" id="hfCompBox" hidden>
+        <div class="hf-hours-head">
+          <span class="hf-hours-title" id="hfCompTitle">数据完整度</span>
+          <div class="hf-hours-acts">
+            <span class="hf-comp-legend"><i class="hf-lg-on"></i>有数据 <i class="hf-lg-off"></i>无数据</span>
+            <button type="button" class="btn tiny" id="btnHfCompPrev" title="向前查看 30 天">◀ 前30天</button>
+            <button type="button" class="btn tiny" id="btnHfCompNext" title="向后查看 30 天">后30天 ▶</button>
+            <button type="button" class="btn tiny" id="btnHfCompClose" title="收起完整度图">✕</button>
+          </div>
+        </div>
+        <div class="hf-comp-grid-wrap" id="hfCompGrid"></div>
       </div>
 
       <!-- 可用小时网格（支持翻周、单日全选、勾选批量下载、双击回填） -->

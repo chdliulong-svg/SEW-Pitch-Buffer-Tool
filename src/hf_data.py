@@ -315,12 +315,13 @@ def _norm_wt_token(val, farm_id=''):
 
 
 def _extract_completeness_summary(merged, farm_id=''):
-    """兼容多种 getHighFrequencyCompleteness 返回结构，提取机组列表与可用日期。"""
+    """兼容多种 getHighFrequencyCompleteness 返回结构，提取机组、日期与 (机组×日期) 完整度矩阵。"""
     turbines = set()
     days = set()
     by_turbine = {}
+    counts = {}  # wt -> {day: numeric_val}
 
-    def _add_pair(wt_raw, day_raw):
+    def _add_pair(wt_raw, day_raw, val=None):
         wt = _norm_wt_token(wt_raw, farm_id)
         ds = str(day_raw or '').strip()[:10]
         if wt:
@@ -329,6 +330,8 @@ def _extract_completeness_summary(merged, farm_id=''):
             days.add(ds)
         if wt and _DAY_RE.match(ds):
             by_turbine.setdefault(wt, set()).add(ds)
+            if isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+                counts.setdefault(wt, {})[ds] = float(val)
 
     def _walk(node, ctx_wt=None, ctx_day=None):
         if isinstance(node, dict):
@@ -336,8 +339,9 @@ def _extract_completeness_summary(merged, farm_id=''):
                 ks = str(k or '').strip()
                 if _DAY_RE.match(ks[:10]):
                     d = ks[:10]
-                    days.add(d)
                     if isinstance(v, (list, tuple, set)):
+                        if v:
+                            days.add(d)
                         for item in v:
                             if isinstance(item, dict):
                                 _walk(item, ctx_wt, d)
@@ -345,16 +349,23 @@ def _extract_completeness_summary(merged, farm_id=''):
                                 _add_pair(item, d)
                     elif isinstance(v, dict):
                         _walk(v, ctx_wt, d)
+                    elif _is_truthy_hour_flag(v):
+                        if ctx_wt:
+                            _add_pair(ctx_wt, d, v)
+                        else:
+                            days.add(d)
                 else:
                     wt = _norm_wt_token(ks, farm_id)
                     if wt:
-                        # 仅当值非空且不是明确 False/0 时视为该机组存在
-                        if v not in (False, None, 0, '0', [], {}):
-                            turbines.add(wt)
-                            if ctx_day:
-                                by_turbine.setdefault(wt, set()).add(ctx_day)
                         if isinstance(v, (list, tuple, set, dict)):
+                            if v:
+                                turbines.add(wt)
                             _walk(v, wt, ctx_day)
+                        elif _is_truthy_hour_flag(v):
+                            if ctx_day:
+                                _add_pair(wt, ctx_day, v)
+                            else:
+                                turbines.add(wt)
                     elif isinstance(v, (list, tuple, set, dict)):
                         _walk(v, ctx_wt, ctx_day)
         elif isinstance(node, (list, tuple, set)):
@@ -362,11 +373,14 @@ def _extract_completeness_summary(merged, farm_id=''):
                 if isinstance(item, dict):
                     w = item.get('wt_id') or item.get('wtId') or item.get('turbine') or item.get('wt') or ctx_wt
                     d = item.get('day') or item.get('date') or ctx_day
+                    val = item.get('hours') if isinstance(item.get('hours'), (int, float)) else item.get('count')
+                    if 'exists' in item and not _is_truthy_hour_flag(item.get('exists')):
+                        continue
                     if isinstance(d, list):
                         for d1 in d:
-                            _add_pair(w, d1)
+                            _add_pair(w, d1, val)
                     else:
-                        _add_pair(w, d)
+                        _add_pair(w, d, val)
                 elif isinstance(item, (str, int)):
                     s = str(item).strip()
                     if _DAY_RE.match(s[:10]):
@@ -382,6 +396,7 @@ def _extract_completeness_summary(merged, farm_id=''):
         'days': day_sorted,
         'latestDay': day_sorted[-1] if day_sorted else '',
         'byTurbine': {k: sorted(vs) for k, vs in sorted(by_turbine.items())},
+        'counts': counts,
     }
 
 
@@ -402,6 +417,8 @@ def fetch_completeness(user_id, farm_id, start_date, end_date):
             'user_id': uid,
             'farm_id': fid,
             'db_name': _cfg()['db_name'],
+            'start_date': cur.isoformat(),
+            'end_date': chunk_end.isoformat(),
             'date_range': [cur.isoformat(), chunk_end.isoformat()],
         }
         raw = _d2x_request('POST', '/getHighFrequencyCompleteness', payload, timeout=25.0)
@@ -434,6 +451,7 @@ def fetch_completeness(user_id, farm_id, start_date, end_date):
         'days': summary['days'],
         'latestDay': summary['latestDay'],
         'byTurbine': summary['byTurbine'],
+        'counts': summary['counts'],
         'data': merged,
     }
 
@@ -501,7 +519,10 @@ def _is_truthy_hour_flag(val):
     return True
 
 
-def _extract_hours_from_payload(raw):
+_NEG_HOUR_KEYS = ('missing', 'absent', 'empty', 'fail', 'error', 'lack', 'unavail', 'expected', 'not_exist', 'no_data')
+
+
+def _extract_hours_from_payload(raw, target_wt=None, farm_id=''):
     """尽可能兼容多种 getHighFrequencyHourList 响应格式，准确提取 {day: [HH, ...]}。"""
     inner = raw.get('data') if isinstance(raw, dict) and 'data' in raw else raw
     if isinstance(inner, str):
@@ -509,6 +530,7 @@ def _extract_hours_from_payload(raw):
             inner = json.loads(inner)
         except Exception:
             pass
+    want_wt = _norm_wt_token(target_wt, farm_id) if target_wt else None
     found = {}
 
     def _add(day_s, hr_val):
@@ -516,14 +538,34 @@ def _extract_hours_from_payload(raw):
         if ds and hh:
             found.setdefault(ds, set()).add(hh)
 
+    def _record_is_available(rec):
+        for fk in ('exists', 'has_data', 'hasData', 'available', 'valid', 'is_exist', 'isExist', 'ok'):
+            if fk in rec and not _is_truthy_hour_flag(rec.get(fk)):
+                return False
+        for ck in ('count', 'file_count', 'fileCount', 'size', 'file_size'):
+            if ck in rec:
+                val = rec.get(ck)
+                if isinstance(val, (int, float)) and val <= 0:
+                    return False
+        if 'status' in rec:
+            st = str(rec.get('status') or '').strip().lower()
+            if st in ('0', 'false', 'missing', 'absent', 'none', 'empty', 'fail', 'failed', 'error', 'unavailable'):
+                return False
+        return True
+
     def _walk(node, ctx_day=None):
         if isinstance(node, dict):
+            # 若记录带 wt_id 且与目标机组不符，跳过
+            rec_wt_raw = node.get('wt_id') or node.get('wtId') or node.get('turbine') or node.get('wt')
+            if want_wt and rec_wt_raw is not None:
+                rec_wt = _norm_wt_token(rec_wt_raw, farm_id)
+                if rec_wt and rec_wt != want_wt:
+                    return
+
             # 若是单条记录对象（含 day/date 与 hour/hours）
             rec_day = node.get('day') or node.get('date')
             if rec_day and ('hour' in node or 'hours' in node):
-                if 'exists' in node and not _is_truthy_hour_flag(node.get('exists')):
-                    return
-                if 'has_data' in node and not _is_truthy_hour_flag(node.get('has_data')):
+                if not _record_is_available(node):
                     return
                 hrs = node.get('hours') if 'hours' in node else node.get('hour')
                 if isinstance(hrs, (list, tuple, set)):
@@ -539,10 +581,17 @@ def _extract_hours_from_payload(raw):
 
             for k, v in node.items():
                 ks = str(k or '').strip()
+                kl = ks.lower()
+                # 跳过明确表示缺失/异常的字段（如 missing_hours / expected_hours）
+                if any(nk in kl for nk in _NEG_HOUR_KEYS):
+                    continue
                 # 键本身就是 YYYY-MM-DD_HH
                 ds_k, hh_k = _parse_day_hour_token(ks)
                 if ds_k and hh_k:
-                    if _is_truthy_hour_flag(v):
+                    if isinstance(v, dict):
+                        if _record_is_available(v):
+                            found.setdefault(ds_k, set()).add(hh_k)
+                    elif _is_truthy_hour_flag(v):
                         found.setdefault(ds_k, set()).add(hh_k)
                     continue
                 # 键是日期 YYYY-MM-DD
@@ -555,13 +604,19 @@ def _extract_hours_from_payload(raw):
                                 _add(ks, item)
                     elif isinstance(v, dict):
                         for hk, hv in v.items():
+                            hkl = str(hk or '').strip().lower()
+                            if any(nk in hkl for nk in _NEG_HOUR_KEYS):
+                                continue
+                            # 若日期下先按机组号分键，过滤目标机组
+                            if want_wt:
+                                wt_sub = _norm_wt_token(hk, farm_id)
+                                if wt_sub and len(str(hk).strip()) >= 3 and wt_sub != want_wt:
+                                    continue
                             if isinstance(hv, (list, tuple, set)):
                                 _walk(hv, ctx_day=ks)
                             elif isinstance(hv, dict):
-                                # 例: {"08": {"exists": true}} 或嵌套结构
-                                if 'exists' in hv or 'has_data' in hv or 'count' in hv or 'size' in hv:
-                                    flag = hv.get('exists', hv.get('has_data', hv.get('count', hv.get('size', True))))
-                                    if _is_truthy_hour_flag(flag):
+                                if any(fk in hv for fk in ('exists', 'has_data', 'hasData', 'available', 'valid', 'count', 'size', 'status')):
+                                    if _record_is_available(hv):
                                         _add(ks, hk)
                                 else:
                                     _walk(hv, ctx_day=ks)
@@ -570,6 +625,11 @@ def _extract_hours_from_payload(raw):
                     elif isinstance(v, (str, int)):
                         _add(ks, v)
                     continue
+                # 若外层键是机组号（如 "001", "007", "H07"），仅保留目标机组
+                if want_wt and isinstance(v, (dict, list, tuple, set)):
+                    wt_key = _norm_wt_token(ks, farm_id)
+                    if wt_key and wt_key != want_wt:
+                        continue
                 # 其它嵌套键（如 farm_id / wt_id / hours / list / items）
                 if isinstance(v, (dict, list, tuple, set)):
                     _walk(v, ctx_day=ctx_day)
@@ -597,6 +657,7 @@ def fetch_hour_list(user_id, farm_id, wt_id, start_date, end_date):
         raise HFDataError('单次查询小时列表跨度请不超过 62 天', 400)
 
     by_day = {}
+    raw_preview = ''
     cur = d_start
     while cur <= d_end:
         chunk_end = min(d_end, cur + datetime.timedelta(days=6))
@@ -605,13 +666,21 @@ def fetch_hour_list(user_id, farm_id, wt_id, start_date, end_date):
             'farm_id': fid,
             'wt_id': wid,
             'db_name': _cfg()['db_name'],
+            'start_date': cur.isoformat(),
+            'end_date': chunk_end.isoformat(),
             'date_range': [cur.isoformat(), chunk_end.isoformat()],
             'time_start': cur.isoformat() + ' 00:00:00',
             'time_end': chunk_end.isoformat() + ' 23:59:59',
         }
         raw = _d2x_request('POST', '/getHighFrequencyHourList', payload, timeout=25.0)
         _check_envelope(raw, '查询可用小时列表失败')
-        chunk_map = _extract_hours_from_payload(raw)
+        if not raw_preview:
+            try:
+                raw_preview = json.dumps(raw, ensure_ascii=False)[:400]
+            except Exception:
+                raw_preview = str(raw)[:400]
+            _logger.info('getHighFrequencyHourList(%s/%s %s~%s) raw=%s', fid, wid, cur, chunk_end, raw_preview)
+        chunk_map = _extract_hours_from_payload(raw, target_wt=wid, farm_id=fid)
         for day_s, hrs in chunk_map.items():
             prev = set(by_day.get(day_s, []))
             by_day[day_s] = sorted(prev | set(hrs))
@@ -629,6 +698,7 @@ def fetch_hour_list(user_id, farm_id, wt_id, start_date, end_date):
         'byDay': by_day,
         'hours': hours,
         'total': len(hours),
+        'rawPreview': raw_preview,
     }
 
 
