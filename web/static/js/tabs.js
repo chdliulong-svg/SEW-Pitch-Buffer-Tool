@@ -359,8 +359,14 @@ function isLubEvent(e) {
   return h.indexOf('润滑') >= 0 || h.indexOf('lub') >= 0;
 }
 
-function filterEventList(events, kind, axis, text) {
+function filterEventList(events, kind, axis, text, excludeText) {
   const q = (text || '').trim().toLowerCase();
+  const exRaw = (excludeText || '').trim().toLowerCase();
+  const exTokens = exRaw ? exRaw.split(/\s+/).filter(Boolean) : [];
+  // 当用户显式点击「润滑」分类胶囊时，跳过针对润滑的默认排除词，以免结果被全部清空
+  const activeExTokens = (kind === 'lub')
+    ? exTokens.filter((tk) => tk !== '润滑' && tk !== 'lub')
+    : exTokens;
   const axFilter = (axis === undefined || axis === null) ? 'all' : String(axis);
   return (events || []).filter((e) => {
     if (kind && kind !== 'all') {
@@ -375,9 +381,10 @@ function filterEventList(events, kind, axis, text) {
       }
     }
     if (axFilter !== 'all' && String(e.axis) !== axFilter) return false;
-    if (q) {
+    if (q || activeExTokens.length) {
       const hay = `${e.code || ''} ${e.desc || ''} ${e.signal || ''} ${axisLabel(e.axis)}`.toLowerCase();
-      if (hay.indexOf(q) < 0) return false;
+      if (q && hay.indexOf(q) < 0) return false;
+      if (activeExTokens.length && activeExTokens.some((tk) => hay.indexOf(tk) >= 0)) return false;
     }
     return true;
   });
@@ -405,6 +412,14 @@ function filterEventList(events, kind, axis, text) {
   if (evInp) {
     evInp.addEventListener('input', () => {
       S.evFilterText = evInp.value || '';
+      renderEvents();
+    });
+  }
+  const evExInp = $('evExcludeFilter');
+  if (evExInp) {
+    S.evFilterExclude = evExInp.value !== undefined ? evExInp.value : '润滑';
+    evExInp.addEventListener('input', () => {
+      S.evFilterExclude = evExInp.value || '';
       renderEvents();
     });
   }
@@ -517,7 +532,7 @@ function formatEventDesc(e) {
   return edgeHtml + body;
 }
 
-var EV_VIEW_KEY = 'pitch_ev_view_v1';
+var EV_VIEW_KEY = 'pitch_ev_view_v2';
 
 function _evSvgEl(tag, attrs, text) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -829,7 +844,7 @@ function showClusterPopover(ax, clusterOrItems, mouseEv, trLookup, fallbackX) {
 }
 
 function setEventViewMode(mode, skipSave) {
-  const m = (mode === 'timeline' || mode === 'split' || mode === 'table') ? mode : 'timeline';
+  const m = (mode === 'timeline' || mode === 'split' || mode === 'table') ? mode : 'table';
   S.evViewMode = m;
   hideEventClusterPop(true);
   if (!skipSave) {
@@ -880,7 +895,7 @@ function renderEventTimeline(filteredList, trLookup) {
   if (!svg || S.evViewMode === 'table') return;
   const list = Array.isArray(filteredList)
     ? filteredList
-    : filterEventList(S.events, S.evFilterKind, S.evFilterAxis, S.evFilterText);
+    : filterEventList(S.events, S.evFilterKind, S.evFilterAxis, S.evFilterText, S.evFilterExclude);
 
   const canvas = $('evTlCanvas');
   const cw = (canvas && canvas.clientWidth > 60) ? canvas.clientWidth : 960;
@@ -1236,7 +1251,7 @@ function _zoomEventTimeline(factor, anchorRatio = 0.5) {
 function renderEvents() {
   const tb = $('evTable').querySelector('tbody');
   tb.replaceChildren();
-  const list = filterEventList(S.events, S.evFilterKind, S.evFilterAxis, S.evFilterText);
+  const list = filterEventList(S.events, S.evFilterKind, S.evFilterAxis, S.evFilterText, S.evFilterExclude);
   const cntEl = $('evCount');
   if (cntEl) {
     cntEl.textContent = list.length === S.events.length

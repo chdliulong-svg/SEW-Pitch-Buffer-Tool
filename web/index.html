@@ -166,16 +166,17 @@
             <option value="0">主控</option>
           </select>
           <input id="evFilter" class="ev-filter" type="text" placeholder="搜索状态/信号/描述…">
+          <input id="evExcludeFilter" class="ev-filter ev-filter-exclude" type="search" value="润滑" placeholder="排除关键词(空格分隔)…" title="反向过滤：排除包含任意关键词的事件（多词空格隔开，清空不排除；默认排除「润滑」）">
           <span class="ev-count" id="evCount">0 条</span>
           <button type="button" class="btn tiny" id="btnPrevEv" title="跳转到上一条筛选事件 (Alt+P)">◀</button>
           <button type="button" class="btn tiny" id="btnNextEv" title="跳转到下一条筛选事件 (Alt+N)">▶</button>
           <div class="ev-view-sw" id="evViewSwitch" title="切换事件时间线显示方式">
-            <button type="button" class="pill active" data-evview="timeline">图形</button>
-            <button type="button" class="pill" data-evview="table">列表</button>
+            <button type="button" class="pill" data-evview="timeline">图形</button>
+            <button type="button" class="pill active" data-evview="table">列表</button>
             <button type="button" class="pill" data-evview="split">分屏</button>
           </div>
         </div>
-        <div class="ev-tl-box" id="evTimelineBox">
+        <div class="ev-tl-box" id="evTimelineBox" hidden>
           <div class="ev-tl-bar">
             <div class="ev-tl-legend">
               <span class="ev-tl-lg"><i class="dot fault"></i>故障</span>
@@ -196,7 +197,7 @@
             <svg class="ev-tl-svg" id="evTlSvg" aria-label="图形事件时间线"></svg>
           </div>
         </div>
-        <div class="ev-wrap" id="evTableWrap" hidden>
+        <div class="ev-wrap" id="evTableWrap">
           <table class="ev-table" id="evTable">
             <thead>
               <tr><th>开始时间</th><th>结束时间</th><th>轴</th><th>类型</th><th>信号/代码</th><th>状态变化描述</th></tr>

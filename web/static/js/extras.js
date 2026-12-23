@@ -233,7 +233,7 @@ function jumpRelativeEvent(delta) {
     return;
   }
   const list = (typeof filterEventList === 'function')
-    ? filterEventList(S.events, S.evFilterKind, S.evFilterAxis, S.evFilterText)
+    ? filterEventList(S.events, S.evFilterKind, S.evFilterAxis, S.evFilterText, S.evFilterExclude)
     : S.events;
   if (!list.length) {
     toast('当前筛选条件下无事件');
@@ -321,7 +321,8 @@ function _plotDerivedPreset(key, label, unit, axes) {
   const menu = $('compareMenu');
   if (menu) menu.hidden = true;
   const curves = axes.map((a) => ({ axis: a, key, label, unit }));
-  if (typeof setPageCurves === 'function') setPageCurves(curves, true);
+  if (typeof appendPageCurves === 'function') appendPageCurves(curves, false);
+  else if (typeof setPageCurves === 'function') setPageCurves(curves, false);
 }
 if ($('btnPlotSpreadPos')) $('btnPlotSpreadPos').addEventListener('click', () => _plotDerivedPreset('__derived__:spread_pos', '三轴位置极差 (max-min)', '°', [0]));
 if ($('btnPlotSpreadSpd')) $('btnPlotSpreadSpd').addEventListener('click', () => _plotDerivedPreset('__derived__:spread_spd', '三轴速度极差 (max-min)', '°/s', [0]));

@@ -19,7 +19,7 @@ const S = {
   modeSegments: {},
   evTimeBounds: null,
   evTlRange: null,
-  evViewMode: 'timeline',
+  evViewMode: 'table',
   pages: [],               // [{title, curves:[{axis,key,label,unit}], subplots, activeSub}]
   curPage: 0,
   plotEl: null,            // Plotly 图形节点（.js-plotly-plot）
@@ -30,6 +30,7 @@ const S = {
   evFilterKind: 'all',
   evFilterAxis: 'all',
   evFilterText: '',
+  evFilterExclude: '润滑',
   checks: [],
   checkSummary: [],
   commQuality: null,
@@ -199,6 +200,7 @@ function saveActiveFileState() {
   cur.evFilterKind = S.evFilterKind || 'all';
   cur.evFilterAxis = S.evFilterAxis || 'all';
   cur.evFilterText = S.evFilterText || '';
+  cur.evFilterExclude = S.evFilterExclude !== undefined ? S.evFilterExclude : '润滑';
   cur.treeScrollTop = elTree ? (elTree.scrollTop || 0) : 0;
   cur.activeTab = S.activeTab || 'events';
   cur.lastSeries = S.lastSeries;
@@ -237,6 +239,7 @@ function applyFileStateToS(rec) {
   S.evFilterKind = rec.evFilterKind || 'all';
   S.evFilterAxis = rec.evFilterAxis || 'all';
   S.evFilterText = rec.evFilterText || '';
+  S.evFilterExclude = rec.evFilterExclude !== undefined ? rec.evFilterExclude : '润滑';
   S.activeTab = rec.activeTab || 'events';
   S.lastSeries = rec.lastSeries || null;
   rec.lastActiveAt = Date.now();
@@ -317,6 +320,7 @@ function syncControlsForFile(rec) {
   }
   if ($('evAxisSel')) $('evAxisSel').value = rec.evFilterAxis || 'all';
   if ($('evFilter')) $('evFilter').value = rec.evFilterText || '';
+  if ($('evExcludeFilter')) $('evExcludeFilter').value = rec.evFilterExclude !== undefined ? rec.evFilterExclude : '润滑';
   if ($('evKindPills')) {
     const kind = rec.evFilterKind || 'all';
     $('evKindPills').querySelectorAll('.pill').forEach((p) => {
@@ -901,6 +905,7 @@ async function afterLoad(ov, opts) {
       evFilterKind: 'all',
       evFilterAxis: 'all',
       evFilterText: '',
+      evFilterExclude: '润滑',
       treeScrollTop: 0,
       activeTab: 'events',
       lastSeries: null,

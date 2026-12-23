@@ -420,7 +420,7 @@ window.addEventListener('blur', _endShiftZoom);
       }
     } catch (e) {}
     if (typeof setEventViewMode === 'function') {
-      setEventViewMode(S.evViewMode || 'timeline', true);
+      setEventViewMode(S.evViewMode || 'table', true);
     }
     toast('就绪 · 请打开或拖入 .sec / .csv 文件开始分析');
   } catch (e) {

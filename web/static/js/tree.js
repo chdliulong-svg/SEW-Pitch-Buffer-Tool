@@ -126,7 +126,7 @@ function createSigItem(ax, g, sig, isFault, hasChildren) {
       ev.stopPropagation();
       selectSignalItem(item, ax.axis, sig);
       const curves = findCounterpartCurves(sig.key);
-      if (curves.length) setPageCurves(curves, true);
+      if (curves.length) appendPageCurves(curves, false);
       else addCurve({ axis: ax.axis, key: sig.key, label: sig.label, unit: sig.unit }, false);
     });
     acts.appendChild(cmp3Btn);
@@ -429,7 +429,7 @@ function plotQuickThreeAxis(keyFn, missingMsg, labelPatterns) {
     const s = resolveAxisSignal(a, keyFn(a), labelPatterns);
     if (s) curves.push({ axis: a, key: s.key, label: s.label, unit: s.unit });
   }
-  if (curves.length) setPageCurves(curves, true);
+  if (curves.length) appendPageCurves(curves, false);
   else toast(missingMsg, true);
 }
 
@@ -459,7 +459,7 @@ if ($('btnPlotFollowErr')) {
       label: '位置跟随误差(给定-反馈)',
       unit: '°',
     }));
-    setPageCurves(curves, true);
+    appendPageCurves(curves, false);
   });
 }
 
@@ -539,7 +539,7 @@ function runComparePreset(preset) {
       if (s) curves.push({ axis: a, key: s.key, label: s.label, unit: s.unit });
     }
   }
-  if (curves.length) setPageCurves(curves, true);
+  if (curves.length) appendPageCurves(curves, false);
   else toast('未找到可对比的三轴信号', true);
   return curves;
 }
