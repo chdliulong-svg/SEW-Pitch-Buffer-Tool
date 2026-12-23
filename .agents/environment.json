@@ -1,0 +1,3 @@
+{
+  "install": "if [ ! -x .venv/bin/python ]; then python3 -m venv .venv; fi && .venv/bin/python -m pip install --no-input -q -r requirements-web.txt && mkdir -p output/_uploads resources/mappings && { [ -f resources/mappings/X3.json ] || [ ! -f resources/mappings/X3.default.json ] || cp resources/mappings/X3.default.json resources/mappings/X3.json; } && { [ -f deploy/linux/.env ] || [ ! -f deploy/linux/.env.example ] || cp deploy/linux/.env.example deploy/linux/.env; }"
+}
