@@ -470,8 +470,19 @@ body.desktop-shell{border:1px solid var(--border-strong);}
   border-radius:4px; padding:2px 8px; font-size:11.5px; width:170px; outline:none;
 }
 .ev-filter:focus{border-color:var(--accent);}
-.ev-filter-exclude{width:142px; border-color:rgba(229,72,77,.42);}
-.ev-filter-exclude:focus{border-color:#e5484d;}
+.ev-exclude-wrap{
+  display:inline-flex; align-items:center;
+  border:1px solid rgba(229,72,77,.45); border-radius:4px; overflow:hidden;
+  background:var(--bg);
+}
+.ev-exclude-wrap:focus-within{border-color:#e5484d;}
+.ev-exclude-lbl{
+  padding:2px 6px; font-size:11px; font-weight:600; white-space:nowrap;
+  color:#e5484d; background:rgba(229,72,77,.1); border-right:1px solid rgba(229,72,77,.28);
+  user-select:none;
+}
+.ev-filter-exclude{width:118px; border:none; border-radius:0; background:transparent;}
+.ev-filter-exclude:focus{border-color:transparent;}
 .ev-count{margin-left:auto; font-size:11px; color:var(--text-dim); font-family:var(--mono);}
 .ev-view-sw{display:inline-flex; gap:3px; align-items:center;}
 .ev-tl-box{
