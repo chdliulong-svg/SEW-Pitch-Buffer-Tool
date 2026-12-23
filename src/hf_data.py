@@ -420,6 +420,7 @@ def fetch_completeness(user_id, farm_id, start_date, end_date):
             'start_date': cur.isoformat(),
             'end_date': chunk_end.isoformat(),
             'date_range': [cur.isoformat(), chunk_end.isoformat()],
+            'enable_ftp': False,
         }
         raw = _d2x_request('POST', '/getHighFrequencyCompleteness', payload, timeout=25.0)
         _check_envelope(raw, '查询高频数据完整度失败')
@@ -435,7 +436,11 @@ def fetch_completeness(user_id, farm_id, start_date, end_date):
                 elif isinstance(v, dict):
                     sub = merged.setdefault(k, {})
                     if isinstance(sub, dict):
-                        sub.update(v)
+                        for sk, sv in v.items():
+                            if isinstance(sv, list) and isinstance(sub.get(sk), list):
+                                sub[sk] = sorted(set(sub[sk]) | set(sv))
+                            else:
+                                sub[sk] = sv
                 else:
                     merged[k] = v
         elif isinstance(inner, list):
@@ -724,8 +729,11 @@ def fetch_completeness_image(user_id, farm_id, center_date):
     })
     raw = _d2x_request('GET', '/getHighFrequencyDate?' + params, None, timeout=20.0)
     _check_envelope(raw, '获取完整度图片失败')
-    data = raw.get('data') if isinstance(raw, dict) and 'data' in raw else raw
-    img_b64 = data if isinstance(data, str) else ''
+    if isinstance(raw, dict) and isinstance(raw.get('image'), str):
+        img_b64 = raw['image']
+    else:
+        data = raw.get('data') if isinstance(raw, dict) and 'data' in raw else raw
+        img_b64 = data if isinstance(data, str) else ''
     return {
         'farmId': fid,
         'startDate': d_start.isoformat(),
@@ -1067,7 +1075,7 @@ def fetch_hf_new_hour(user_id, farm_id, wt_id, day_str, hour):
             _d2x_request(
                 'POST',
                 '/deleteHighFrequencyFtpFile',
-                {'ftp_path': ftp_path, 'user_id': uid},
+                {'ftp_path': ftp_path, 'user_id': uid, 'data_type': 'highfreq'},
                 double_encode=False,
                 timeout=15.0,
             )
