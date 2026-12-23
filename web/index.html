@@ -165,8 +165,11 @@
             <option value="3">轴3</option>
             <option value="0">主控</option>
           </select>
-          <input id="evFilter" class="ev-filter" type="text" placeholder="搜索状态/信号/描述…">
-          <input id="evExcludeFilter" class="ev-filter ev-filter-exclude" type="search" value="润滑" placeholder="排除关键词(空格分隔)…" title="反向过滤：排除包含任意关键词的事件（多词空格隔开，清空不排除；默认排除「润滑」）">
+          <input id="evFilter" class="ev-filter" type="search" placeholder="搜索状态/信号/描述…">
+          <label class="ev-exclude-wrap" title="反向过滤：排除包含任意关键词的事件（多词空格隔开，清空不排除；默认排除「润滑」）">
+            <span class="ev-exclude-lbl">排除</span>
+            <input id="evExcludeFilter" class="ev-filter ev-filter-exclude" type="search" value="润滑" placeholder="多词空格分隔…">
+          </label>
           <span class="ev-count" id="evCount">0 条</span>
           <button type="button" class="btn tiny" id="btnPrevEv" title="跳转到上一条筛选事件 (Alt+P)">◀</button>
           <button type="button" class="btn tiny" id="btnNextEv" title="跳转到下一条筛选事件 (Alt+N)">▶</button>
