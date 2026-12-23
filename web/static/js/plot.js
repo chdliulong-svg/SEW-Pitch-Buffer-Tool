@@ -967,7 +967,7 @@ $('btnPng').addEventListener('click', exportPng);
           label: '一键三轴同绘',
           act: () => {
             const cs = findCounterpartCurves(key);
-            if (cs.length) setPageCurves(cs, true);
+            if (cs.length) appendPageCurves(cs, false);
             else addCurve({ axis, key, label: sigObj.label, unit: sigObj.unit }, false);
           },
         });
@@ -1448,6 +1448,30 @@ function removeCurve(axis, key, subIdx) {
   } else {
     redraw();
   }
+}
+
+function appendPageCurves(curves, newPage) {
+  const list = Array.isArray(curves) ? curves : [];
+  if (!list.length) return;
+  if (newPage) {
+    setPageCurves(list, true);
+    return;
+  }
+  if (!S.pages.length) {
+    S.pages = [makePage()];
+    S.curPage = 0;
+    renderPages();
+  }
+  const page = S.pages[S.curPage];
+  const sub = getActiveSubplot(page);
+  list.forEach((c) => {
+    if (!sub.curves.some((x) => x.axis === c.axis && x.key === c.key)) {
+      sub.curves.push(c);
+    }
+  });
+  if ((page.activeSub || 0) === 0) page.curves = sub.curves;
+  updateCurveCount();
+  redraw();
 }
 
 function setPageCurves(curves, newPage) {

@@ -408,15 +408,16 @@ chk('applyTheme(dark) 恢复深色主题状态',
     && !getEl('btnThemeLight').classList.contains('active')
     && global.localStorage.getItem('pitch_theme_v1') === 'dark');
 
-chk('HTML 含图形事件时间线视图切换与 SVG 画布',
+chk('HTML 含事件时间线视图切换（默认表格列表）、反向过滤框（默认润滑）与 SVG 画布',
     htmlSrc.indexOf('id="evViewSwitch"') !== -1
-    && htmlSrc.indexOf('id="evTimelineBox"') !== -1
-    && htmlSrc.indexOf('id="evTimelineBox" hidden') === -1
-    && /data-evview="timeline"[^>]*>图形</.test(htmlSrc)
-    && htmlSrc.indexOf('class="pill active" data-evview="timeline"') !== -1
+    && htmlSrc.indexOf('id="evTimelineBox" hidden') !== -1
+    && /data-evview="table"[^>]*>列表</.test(htmlSrc)
+    && htmlSrc.indexOf('class="pill active" data-evview="table"') !== -1
     && htmlSrc.indexOf('id="evTlSvg"') !== -1
     && htmlSrc.indexOf('id="evTlPop"') !== -1
-    && htmlSrc.indexOf('id="evTableWrap" hidden') !== -1
+    && htmlSrc.indexOf('id="evTableWrap"') !== -1
+    && htmlSrc.indexOf('id="evTableWrap" hidden') === -1
+    && /id="evExcludeFilter"[^>]*value="润滑"/.test(htmlSrc)
     && /id="commIncTable"[^>]*\shidden/.test(htmlSrc)
     && htmlSrc.indexOf('id="btnSingleCursor"') === -1
     && /\.plot-host\.custom-probe\s+\.hoverlayer/.test(cssSrc));

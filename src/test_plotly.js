@@ -540,8 +540,10 @@ A.S.signalTree = {
 A.S.pages = [A.makePage()];
 A.S.curPage = 0;
 const cmpPos = A.runComparePreset('pos');
-chk('三轴对比预设 pos 只选中3轴编码器位置',
-    cmpPos.length === 3 && cmpPos.every((c) => c.key.indexOf('gPitPosEnc1') === 0));
+chk('三轴对比预设 pos 只选中3轴编码器位置且在当前页追加不新建页',
+    cmpPos.length === 3
+    && cmpPos.every((c) => c.key.indexOf('gPitPosEnc1') === 0)
+    && A.S.pages.length === 1 && A.S.curPage === 0);
 
 const okTpl = A.applyTemplate(A.BUILTIN_TEMPLATES[0]);
 const tplPage = A.S.pages[A.S.curPage];
@@ -610,6 +612,7 @@ const evSample = [
   { axis: 2, kind: 'fault', code: 'L1000', desc: '96度限位禁止运行' },
   { axis: 1, kind: 'mode', code: 'Pitch_StatWord', desc: '紧停2 → 待机' },
   { axis: 2, kind: 'state', code: 'PitchStatus2', desc: '驱动器抱闸故障 0→1' },
+  { axis: 2, kind: 'state', code: 'PitchStatus3', desc: '轴承润滑泵1柱塞信号 0→1' },
   { axis: 0, kind: 'ctrl', code: 'PitchCtrlWord1', desc: '复位信号 0→1' },
 ];
 chk('filterEventList 按状态量类型筛选正确',
@@ -617,6 +620,10 @@ chk('filterEventList 按状态量类型筛选正确',
     && A.filterEventList(evSample, 'state', 'all', '')[0].code === 'PitchStatus2');
 chk('filterEventList 按控制字+关键词筛选正确',
     A.filterEventList(evSample, 'ctrl', '0', '复位').length === 1);
+chk('filterEventList 反向过滤默认排除润滑且显式点润滑分类时仍可见',
+    A.filterEventList(evSample, 'all', 'all', '', '润滑').length === 4
+    && A.filterEventList(evSample, 'all', 'all', '', '润滑 复位').length === 3
+    && A.filterEventList(evSample, 'lub', 'all', '', '润滑').length === 1);
 
 A.applyTheme('light', true);
 A.drawPlot(resAB, pgVis);
@@ -827,7 +834,7 @@ async function runMultiFileTests() {
     chk('关闭最后一个文件后工作区复位并隐藏首行文件选择器',
         deletedSids.includes('sidA') && A.S.files.length === 0 && A.S.sessionId === null && getEl('filePicker').hidden === true);
 
-    chk('事件时间线默认视图为图形 timeline', A.S.evViewMode === 'timeline');
+    chk('事件时间线默认视图为表格列表 table', A.S.evViewMode === 'table');
 
     A.S.sessionId = 'sid_tl';
     A.S.overview = { meta: { duration: 100, triggerTime: 50 } };
@@ -858,7 +865,7 @@ async function runMultiFileTests() {
     chk('setEventViewMode(timeline) 隐藏表格并显示图形区且持久化',
         getEl('evTimelineBox').hidden === false
         && getEl('evTableWrap').hidden === true
-        && global.localStorage.getItem('pitch_ev_view_v1') === 'timeline');
+        && global.localStorage.getItem('pitch_ev_view_v2') === 'timeline');
 
     A.setEventViewMode('table');
     chk('setEventViewMode(table) 隐藏图形区并显示表格',

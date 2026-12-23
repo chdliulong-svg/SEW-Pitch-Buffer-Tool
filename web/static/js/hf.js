@@ -689,7 +689,10 @@
           });
         });
       });
-      if (curves.length) setPageCurves(curves, true);
+      if (curves.length) {
+        if (typeof appendPageCurves === 'function') appendPageCurves(curves, false);
+        else if (typeof setPageCurves === 'function') setPageCurves(curves, false);
+      }
     }
   }
 
