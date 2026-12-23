@@ -539,6 +539,10 @@ def _extract_hours_from_payload(raw, target_wt=None, farm_id=''):
             found.setdefault(ds, set()).add(hh)
 
     def _record_is_available(rec):
+        if 'source' in rec:
+            src = str(rec.get('source') or '').strip().lower()
+            if src in ('none', '', 'null', 'missing', 'absent', 'unavailable', '0', 'false'):
+                return False
         for fk in ('exists', 'has_data', 'hasData', 'available', 'valid', 'is_exist', 'isExist', 'ok'):
             if fk in rec and not _is_truthy_hour_flag(rec.get(fk)):
                 return False
@@ -615,7 +619,7 @@ def _extract_hours_from_payload(raw, target_wt=None, farm_id=''):
                             if isinstance(hv, (list, tuple, set)):
                                 _walk(hv, ctx_day=ks)
                             elif isinstance(hv, dict):
-                                if any(fk in hv for fk in ('exists', 'has_data', 'hasData', 'available', 'valid', 'count', 'size', 'status')):
+                                if any(fk in hv for fk in ('source', 'exists', 'has_data', 'hasData', 'available', 'valid', 'count', 'size', 'status')):
                                     if _record_is_available(hv):
                                         _add(ks, hk)
                                 else:
@@ -671,6 +675,7 @@ def fetch_hour_list(user_id, farm_id, wt_id, start_date, end_date):
             'date_range': [cur.isoformat(), chunk_end.isoformat()],
             'time_start': cur.isoformat() + ' 00:00:00',
             'time_end': chunk_end.isoformat() + ' 23:59:59',
+            'enable_ftp': False,
         }
         raw = _d2x_request('POST', '/getHighFrequencyHourList', payload, timeout=25.0)
         _check_envelope(raw, '查询可用小时列表失败')
