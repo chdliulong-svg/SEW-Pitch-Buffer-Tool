@@ -24,10 +24,16 @@
   const selWt = $('hfWtSelect');
   const inpWt = $('hfWtInput');
   const wtMetaEl = $('hfWtMeta');
-  const btnRefreshWts = $('btnHfRefreshWts');
   const inpDay = $('hfDay');
   const selHour = $('hfHour');
   const selGran = $('hfGranularity');
+  const btnComp = $('btnHfCompleteness');
+  const compBox = $('hfCompBox');
+  const compTitle = $('hfCompTitle');
+  const compGrid = $('hfCompGrid');
+  const btnCompPrev = $('btnHfCompPrev');
+  const btnCompNext = $('btnHfCompNext');
+  const btnCompClose = $('btnHfCompClose');
   const btnQueryHours = $('btnHfQueryHours');
   const btnFetchManual = $('btnHfFetchManual');
   const hoursBox = $('hfHoursBox');
@@ -155,6 +161,221 @@
     updateBatchBtn();
   }
 
+  function clearCompBox() {
+    if (compBox) compBox.hidden = true;
+    if (compGrid) compGrid.innerHTML = '';
+  }
+
+  function enumerateDays(startStr, endStr) {
+    const out = [];
+    const d0 = new Date(startStr + 'T00:00:00');
+    const d1 = new Date(endStr + 'T00:00:00');
+    if (isNaN(d0.getTime()) || isNaN(d1.getTime()) || d0 > d1) return out;
+    const cur = new Date(d0.getTime());
+    let guard = 0;
+    while (cur <= d1 && guard < 185) {
+      out.push(fmtDate(cur));
+      cur.setDate(cur.getDate() + 1);
+      guard++;
+    }
+    return out;
+  }
+
+  function renderCompletenessHeatmap(resp) {
+    if (!compBox || !compGrid) return;
+    const fid = resp.farmId || getSelectedFarmId();
+    const startDate = resp.startDate || '';
+    const endDate = resp.endDate || '';
+    const allDays = enumerateDays(startDate, endDate);
+    const byTurbine = resp.byTurbine || {};
+    const counts = resp.counts || {};
+    const availDaysSet = new Set(Array.isArray(resp.days) ? resp.days : []);
+    const wtList = Array.isArray(resp.turbines) ? resp.turbines : [];
+    const curWt = getSelectedWtId();
+    const curDay = inpDay ? inpDay.value : '';
+
+    compBox.hidden = false;
+    if (compTitle) {
+      const nWts = wtList.length;
+      const nDays = availDaysSet.size;
+      compTitle.textContent = `📊 ${fid} 数据完整度（${startDate} ~ ${endDate} · ${nWts} 台有数据 / ${nDays} 天 · 点击绿格查小时）`;
+    }
+
+    if (!allDays.length || (!wtList.length && !availDaysSet.size)) {
+      compGrid.innerHTML = '<div class="hf-hint" style="padding:8px 2px">该 30 天区间内未查到高频数据，可点右上「◀ 前30天 / 后30天 ▶」切换时间段</div>';
+      return;
+    }
+
+    // 构造行：优先按机组逐行展示；若接口未细分到机组则展示一行「全风场」
+    const rowsData = wtList.length
+      ? wtList.map((w) => ({
+          wt: w,
+          label: `H${w.length === 3 && w.startsWith('0') ? w.slice(1) : w} (${w})`,
+          daySet: new Set(Array.isArray(byTurbine[w]) ? byTurbine[w] : []),
+          cntMap: counts[w] || {},
+        }))
+      : [{ wt: '', label: '全风场', daySet: availDaysSet, cntMap: {} }];
+
+    const table = document.createElement('table');
+    table.className = 'hf-comp-table';
+
+    // 表头：日期列（每隔 4 天显示 MM-DD，其余显示日号，悬停看完整日期）
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    const th0 = document.createElement('th');
+    th0.className = 'hf-comp-th-wt';
+    th0.textContent = '机组\\日期';
+    hr.appendChild(th0);
+    allDays.forEach((ds, idx) => {
+      const th = document.createElement('th');
+      th.className = 'hf-comp-th-day ol-mono';
+      th.textContent = (idx === 0 || idx === allDays.length - 1 || ds.endsWith('-01') || idx % 5 === 0)
+        ? ds.slice(5)
+        : ds.slice(8);
+      th.title = `${ds}（点击设为上方日期）`;
+      th.addEventListener('click', () => {
+        if (inpDay) inpDay.value = ds;
+        setStatus(`已将日期设为 ${ds}`);
+      });
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    // 表体：机组 × 日期热力矩阵
+    const tbody = document.createElement('tbody');
+    rowsData.forEach((r) => {
+      const tr = document.createElement('tr');
+      const tdLbl = document.createElement('td');
+      tdLbl.className = 'hf-comp-wt-lbl ol-mono' + (r.wt && r.wt === curWt ? ' is-cur' : '');
+      tdLbl.textContent = r.label;
+      tdLbl.title = r.wt ? `点击切换至机组 ${r.wt}` : '全风场汇总';
+      if (r.wt) {
+        tdLbl.addEventListener('click', () => {
+          wtManualMode = false;
+          if (inpWt) inpWt.hidden = true;
+          if (selWt) selWt.value = r.wt;
+          setStatus(`已选择机组 ${r.wt}`);
+        });
+      }
+      tr.appendChild(tdLbl);
+
+      allDays.forEach((ds) => {
+        const td = document.createElement('td');
+        const has = r.daySet.has(ds);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isCur = (!r.wt || r.wt === curWt) && ds === curDay;
+        btn.className = 'hf-comp-cell ' + (has ? 'is-on' : 'is-off') + (isCur ? ' is-cur' : '');
+        const cVal = r.cntMap[ds];
+        if (has) {
+          // 若有小时数/完整度数值，按深浅映射透明度（0.45 ~ 1.0）
+          if (typeof cVal === 'number' && cVal > 0) {
+            const ratio = cVal <= 1 ? cVal : Math.min(1, cVal / 24);
+            btn.style.opacity = String((0.42 + 0.58 * ratio).toFixed(2));
+          }
+          const extra = (typeof cVal === 'number' && cVal > 0)
+            ? (cVal <= 1 ? ` · 完整度 ${(cVal * 100).toFixed(0)}%` : ` · ${cVal} 小时`)
+            : '';
+          btn.title = `${r.wt ? '机组 ' + r.wt + ' · ' : ''}${ds} · ✅ 有高频数据${extra}（点击查看可用小时）`;
+          btn.addEventListener('click', () => {
+            if (r.wt) {
+              wtManualMode = false;
+              if (inpWt) inpWt.hidden = true;
+              if (selWt && Array.from(selWt.options).some((o) => o.value === r.wt)) {
+                selWt.value = r.wt;
+              }
+            }
+            if (inpDay) inpDay.value = ds;
+            queryAvailableHours();
+          });
+        } else {
+          btn.disabled = true;
+          btn.title = `${r.wt ? '机组 ' + r.wt + ' · ' : ''}${ds} · 无数据`;
+        }
+        td.appendChild(btn);
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    compGrid.replaceChildren(table);
+  }
+
+  async function queryCompletenessVisual(endDayOverride) {
+    const fid = getSelectedFarmId();
+    if (!fid) {
+      setStatus('请先选择风场', 'err');
+      return;
+    }
+    if (busy) return;
+    const today = new Date();
+    const baseStr = endDayOverride || (inpDay && inpDay.value) || fmtDate(today);
+    const dBase = new Date(baseStr + 'T00:00:00');
+    const dEnd = (isNaN(dBase.getTime()) || dBase > today) ? today : dBase;
+    const dStart = new Date(dEnd.getTime() - 29 * 86400 * 1000);
+
+    setBusy(true);
+    setStatus(`正在查询 ${fid}（${fmtDate(dStart)} ~ ${fmtDate(dEnd)}）数据完整度…`);
+    try {
+      const resp = await apiWithTimeout('/api/hf/completeness', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          farmId: fid,
+          startDate: fmtDate(dStart),
+          endDate: fmtDate(dEnd),
+        }),
+      }, 30000);
+      const farm = farmsMap.get(fid);
+      if (farm && Array.isArray(resp.turbines) && resp.turbines.length && !farm.turbines.length) {
+        farm.turbines = resp.turbines;
+        renderWtSelect(resp.turbines);
+      }
+      renderCompletenessHeatmap(resp);
+      const nWts = (resp.turbines || []).length;
+      const nDays = (resp.days || []).length;
+      setStatus(
+        nDays
+          ? `完整度查询完成：${fid} 近 30 天共 ${nWts} 台机组 / ${nDays} 天有数据（点击绿色格子直接查可用小时）`
+          : `${fid} 在 ${fmtDate(dStart)} ~ ${fmtDate(dEnd)} 未查到高频数据，可点「◀ 前30天」继续回溯`,
+        nDays ? 'ok' : 'err',
+      );
+    } catch (err) {
+      setStatus('查询数据完整度失败：' + err.message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  let compEndDateStr = '';
+  if (btnComp) {
+    btnComp.addEventListener('click', () => {
+      compEndDateStr = (inpDay && inpDay.value) || fmtDate(new Date());
+      queryCompletenessVisual(compEndDateStr);
+    });
+  }
+  if (btnCompPrev) {
+    btnCompPrev.addEventListener('click', () => {
+      const cur = new Date((compEndDateStr || (inpDay && inpDay.value) || fmtDate(new Date())) + 'T00:00:00');
+      cur.setDate(cur.getDate() - 30);
+      compEndDateStr = fmtDate(cur);
+      queryCompletenessVisual(compEndDateStr);
+    });
+  }
+  if (btnCompNext) {
+    btnCompNext.addEventListener('click', () => {
+      const cur = new Date((compEndDateStr || (inpDay && inpDay.value) || fmtDate(new Date())) + 'T00:00:00');
+      cur.setDate(cur.getDate() + 30);
+      const today = new Date();
+      compEndDateStr = fmtDate(cur > today ? today : cur);
+      queryCompletenessVisual(compEndDateStr);
+    });
+  }
+  if (btnCompClose) {
+    btnCompClose.addEventListener('click', clearCompBox);
+  }
+
   function showWtMeta(msg, cls, recentDays) {
     if (!wtMetaEl) return;
     const days = Array.isArray(recentDays) ? recentDays : [];
@@ -232,7 +453,7 @@
     const list = Array.isArray(turbines) ? turbines : [];
     const opts = [];
     opts.push(new Option(
-      placeholderText || (list.length ? `-- 选择机组（${list.length}台） --` : '-- 暂无机组，可点「↻ 查近期」或手动输入 --'),
+      placeholderText || (list.length ? `-- 选择机组（${list.length}台） --` : '-- 暂无机组，可选手动输入 --'),
       '',
     ));
     list.forEach((w) => {
@@ -270,7 +491,6 @@
 
     // 仅禁用机组下拉，不禁用风场下拉，保证随时可切换风场
     if (selWt) selWt.disabled = true;
-    if (btnRefreshWts) btnRefreshWts.disabled = true;
     renderWtSelect([], `正在查询 ${fid} 机组…`);
     showWtMeta(`正在查询 ${fid} 近 30 天有数据的机组…`, 'is-loading');
 
@@ -311,7 +531,7 @@
         }
       } else {
         renderWtSelect([], '近 30 天无机组数据');
-        showWtMeta(`近 30 天（${fmtDate(dStart)}~${fmtDate(dEnd)}）未查到机组，可改日期点「↻ 查近期有数据」或手动输入`, 'is-err');
+        showWtMeta(`近 30 天（${fmtDate(dStart)}~${fmtDate(dEnd)}）未查到机组，可手动输入机组编号`, 'is-err');
         setStatus(`风场 ${fid} 近 30 天未查到可用机组`, 'err');
       }
       renderFarmSelect(fid);
@@ -324,7 +544,6 @@
     } finally {
       if (seq === wtQuerySeq) {
         if (selWt) selWt.disabled = false;
-        if (btnRefreshWts) btnRefreshWts.disabled = false;
       }
     }
   }
@@ -332,10 +551,10 @@
   function handleFarmSelected(fid, isManual) {
     wtQuerySeq++;
     clearHoursBox();
+    clearCompBox();
     farmManualMode = !!isManual;
     if (inpFarm) inpFarm.hidden = !farmManualMode;
     if (selWt) selWt.disabled = false;
-    if (btnRefreshWts) btnRefreshWts.disabled = false;
 
     wtManualMode = false;
     if (inpWt) {
@@ -425,22 +644,9 @@
     });
   }
 
-  if (btnRefreshWts) {
-    btnRefreshWts.addEventListener('click', () => {
-      const fid = getSelectedFarmId();
-      if (!fid) {
-        setStatus('请先选择风场', 'err');
-        return;
-      }
-      wtManualMode = false;
-      if (inpWt) inpWt.hidden = true;
-      queryTurbinesByCompleteness(fid, true);
-    });
-  }
-
   function setBusy(on) {
     busy = !!on;
-    [btnQueryHours, btnFetchManual, btnFetchBatch, btnFetchName, btnPrevWeek, btnNextWeek].forEach((b) => {
+    [btnComp, btnCompPrev, btnCompNext, btnQueryHours, btnFetchManual, btnFetchBatch, btnFetchName, btnPrevWeek, btnNextWeek].forEach((b) => {
       if (b) b.disabled = busy;
     });
     if (!busy && btnFetchBatch) btnFetchBatch.disabled = selectedHours.size === 0;
@@ -555,7 +761,7 @@
       }
       if (!hoursList) return;
       if (!days.length) {
-        hoursList.innerHTML = '<div class="hf-hint">该 7 天窗口内无可用高频小时，可点右上「◀ 前7天 / 后7天 ▶」或「↻ 查近期有数据」</div>';
+        hoursList.innerHTML = '<div class="hf-hint">该 7 天窗口内无可用高频小时，可点右上「◀ 前7天 / 后7天 ▶」切换日期范围</div>';
         setStatus(`${fmtDate(dStart)} ~ ${fmtDate(endClamped)} 未查到可用小时`, 'err');
         updateBatchBtn();
         return;
