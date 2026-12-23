@@ -57,6 +57,7 @@
   const cacheCntEl = $('hfCacheCnt');
   const statusEl = $('hfStatusBar');
   const resultsEl = $('hfResults');
+  const emptyGuideEl = $('hfEmptyGuide');
   if (!modal || !btnOpen) return;
 
   const MANUAL_OPT = '__manual__';
@@ -154,16 +155,26 @@
     return (selWt && selWt.value || '').trim();
   }
 
+  function syncEmptyGuide() {
+    if (!emptyGuideEl) return;
+    const anyShown = (compBox && !compBox.hidden)
+      || (hoursBox && !hoursBox.hidden)
+      || (resultsEl && !resultsEl.hidden);
+    emptyGuideEl.hidden = !!anyShown;
+  }
+
   function clearHoursBox() {
     selectedHours.clear();
     if (hoursBox) hoursBox.hidden = true;
     if (hoursList) hoursList.innerHTML = '';
     updateBatchBtn();
+    syncEmptyGuide();
   }
 
   function clearCompBox() {
     if (compBox) compBox.hidden = true;
     if (compGrid) compGrid.innerHTML = '';
+    syncEmptyGuide();
   }
 
   function enumerateDays(startStr, endStr) {
@@ -195,6 +206,7 @@
     const curDay = inpDay ? inpDay.value : '';
 
     compBox.hidden = false;
+    syncEmptyGuide();
     if (compTitle) {
       const nWts = wtList.length;
       const nDays = availDaysSet.size;
@@ -756,6 +768,7 @@
       const byDay = resp.byDay || {};
       const days = Object.keys(byDay).sort();
       if (hoursBox) hoursBox.hidden = false;
+      syncEmptyGuide();
       if (hoursTitle) {
         hoursTitle.textContent = `${resp.farmId} / ${resp.wtId}（${fmtDate(dStart)} ~ ${fmtDate(endClamped)}，共 ${resp.total || 0} 小时 · 点击选中并同步上方时间）`;
       }
@@ -941,6 +954,7 @@
     const errs = Array.isArray(resp.errors) ? resp.errors : [];
     if (!files.length && !errs.length) {
       resultsEl.hidden = true;
+      syncEmptyGuide();
       return;
     }
     const items = [];
@@ -987,6 +1001,7 @@
     });
     resultsEl.replaceChildren(...items);
     resultsEl.hidden = false;
+    syncEmptyGuide();
   }
 
   async function runFetch(payload, labelDesc) {
