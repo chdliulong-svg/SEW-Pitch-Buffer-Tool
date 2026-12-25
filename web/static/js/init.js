@@ -275,10 +275,17 @@ if ($('btnLogout')) {
 // 绘图快捷键（未在输入框中时生效）
 // ============================================================
 document.addEventListener('keydown', (e) => {
+  const k = e.key ? e.key.toLowerCase() : '';
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'k') {
+    if (typeof openCommandPalette === 'function') {
+      e.preventDefault();
+      openCommandPalette();
+      return;
+    }
+  }
   const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.ctrlKey || e.metaKey) return;
-  const k = e.key ? e.key.toLowerCase() : '';
   if (e.altKey) {
     if (e.key === 'ArrowLeft') { e.preventDefault(); gotoHistory(S.histIdx - 1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); gotoHistory(S.histIdx + 1); }
@@ -1208,5 +1215,168 @@ function onConfigSyncMsg(d) {
   });
   [colPlat, colFault, colFarm].forEach((el) => {
     if (el) el.addEventListener('change', renderOnlineTable);
+  });
+})();
+
+// 空白引导页「高频文件获取」快捷按钮
+if ($('btnEmptyHF')) {
+  $('btnEmptyHF').addEventListener('click', () => {
+    const hfBtn = $('btnOnlineHF');
+    if (hfBtn && typeof hfBtn.click === 'function') hfBtn.click();
+  });
+}
+
+// ============================================================
+// Ctrl+K 快速命令面板（搜索信号 / 快捷预设 / 切换文件 / 打开工具）
+// ============================================================
+(function initCommandPalette() {
+  const dlg = $('cmdPaletteModal');
+  const inp = $('cmdPaletteInput');
+  const listEl = $('cmdPaletteList');
+  if (!dlg || !inp || !listEl) return;
+
+  let curItems = [];
+  let activeIdx = 0;
+
+  function buildItems(query) {
+    const tokens = (query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (text) => !tokens.length || tokens.every((tk) => text.indexOf(tk) >= 0);
+    const out = [];
+
+    const actions = [
+      { kind: '操作', title: '打开本地文件 (.sec / .csv / .parquet)', hint: 'File', kw: 'open file 本地 文件', run: () => { const fi = $('fileInput'); if (fi) fi.click(); } },
+      { kind: '操作', title: '在线 Buffer 获取', hint: 'Online', kw: 'online buffer 在线 故障', run: () => { const b = $('btnOnlineBuffer'); if (b) b.click(); } },
+      { kind: '操作', title: '高频文件获取 (HF Parquet)', hint: 'HF', kw: 'hf parquet 高频 下载', run: () => { const b = $('btnOnlineHF'); if (b) b.click(); } },
+      { kind: '预设', title: '三轴编码器位置', hint: '3-Axis', kw: 'pos position 位置 角度', run: () => { const b = $('btnPlotPos'); if (b) b.click(); } },
+      { kind: '预设', title: '三轴实际速度', hint: '3-Axis', kw: 'spd speed 速度 转速', run: () => { const b = $('btnPlotSpd'); if (b) b.click(); } },
+      { kind: '预设', title: '三轴驱动电流', hint: '3-Axis', kw: 'cur current 电流 扭矩', run: () => { const b = $('btnPlotCur'); if (b) b.click(); } },
+      { kind: '预设', title: '三轴母线电压', hint: '3-Axis', kw: 'bus voltage 母线 电压', run: () => { const b = $('btnPlotBus'); if (b) b.click(); } },
+      { kind: '预设', title: '三轴跟随误差 (给定-反馈)', hint: 'Derived', kw: 'follow error 跟随 误差', run: () => { const b = $('btnPlotFollowErr'); if (b) b.click(); } },
+      { kind: '视图', title: '全量视图复位 (R)', hint: 'R', kw: 'reset fit 全量 复位', run: () => { if (typeof fitView === 'function') fitView(); } },
+      { kind: '视图', title: '定位到故障触发点 (T)', hint: 'T', kw: 'trigger 触发点 定位', run: () => { if (typeof zoomToTrigger === 'function') zoomToTrigger(typeof getTrigHalfWin === 'function' ? getTrigHalfWin() : 10); } },
+      { kind: '工具', title: '切换 A/B 双游标测量 (M)', hint: 'M', kw: 'ab cursor 游标 测量', run: () => { if (typeof toggleABMode === 'function') toggleABMode(); } },
+      { kind: '工具', title: 'FFT 频谱分析', hint: 'FFT', kw: 'fft spectrum 频谱', run: () => { const b = $('btnFft'); if (b) b.click(); } },
+      { kind: '工具', title: '多文件批量汇总看板', hint: 'Batch', kw: 'batch summary 批量 汇总', run: () => { const b = $('btnBatchSummary'); if (b) b.click(); } },
+      { kind: '设置', title: '协议映射配置编辑器', hint: '/config', kw: 'config mapping 协议 映射', run: () => { window.open('/config', '_blank'); } },
+    ];
+    actions.forEach((a) => {
+      if (matches((a.title + ' ' + a.kw + ' ' + a.kind).toLowerCase())) out.push(a);
+    });
+
+    if (Array.isArray(S.files) && S.files.length > 1) {
+      S.files.forEach((f) => {
+        if (f.id === S.activeFileId) return;
+        const hay = ('file 切换文件 ' + (f.name || '')).toLowerCase();
+        if (matches(hay)) {
+          out.push({
+            kind: '文件',
+            title: '切换到 ' + (f.name || f.id),
+            hint: f.format || '',
+            run: () => { if (typeof activateFile === 'function') activateFile(f.id); },
+          });
+        }
+      });
+    }
+
+    if (S.signalTree && Array.isArray(S.signalTree.axes) && (tokens.length || out.length < 24)) {
+      let sigAdded = 0;
+      for (let i = 0; i < S.signalTree.axes.length && sigAdded < 30; i++) {
+        const ax = S.signalTree.axes[i];
+        const axTxt = ax.axis === 0 ? '主控' : ('轴' + ax.axis);
+        for (let j = 0; j < (ax.groups || []).length && sigAdded < 30; j++) {
+          const g = ax.groups[j];
+          for (let m = 0; m < (g.signals || []).length && sigAdded < 30; m++) {
+            const sig = g.signals[m];
+            const hay = (axTxt + ' ' + (sig.label || '') + ' ' + (sig.key || '') + ' ' + (sig.code || '')).toLowerCase();
+            if (!matches(hay)) continue;
+            out.push({
+              kind: axTxt,
+              title: sig.label || sig.key,
+              hint: sig.unit ? '[' + sig.unit + ']' : (sig.key || ''),
+              run: () => {
+                if (typeof addCurve === 'function') {
+                  addCurve({ axis: ax.axis, key: sig.key, label: sig.label, unit: sig.unit }, false);
+                }
+              },
+            });
+            sigAdded += 1;
+          }
+        }
+      }
+    }
+    return out.slice(0, 40);
+  }
+
+  function render() {
+    listEl.replaceChildren();
+    if (!curItems.length) {
+      const em = document.createElement('div');
+      em.className = 'cmd-pal-empty';
+      em.textContent = '未找到匹配的命令或信号';
+      listEl.appendChild(em);
+      return;
+    }
+    if (activeIdx >= curItems.length) activeIdx = 0;
+    if (activeIdx < 0) activeIdx = curItems.length - 1;
+    curItems.forEach((it, idx) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'cmd-pal-item' + (idx === activeIdx ? ' active' : '');
+      const tag = document.createElement('span');
+      tag.className = 'cmd-pal-kind';
+      tag.textContent = it.kind;
+      const ttl = document.createElement('span');
+      ttl.className = 'cmd-pal-title';
+      ttl.textContent = it.title;
+      const hnt = document.createElement('span');
+      hnt.className = 'cmd-pal-hint';
+      hnt.textContent = it.hint || '';
+      row.appendChild(tag);
+      row.appendChild(ttl);
+      row.appendChild(hnt);
+      row.addEventListener('click', () => runItem(idx));
+      listEl.appendChild(row);
+    });
+  }
+
+  function runItem(idx) {
+    const it = curItems[idx];
+    if (!it) return;
+    if (typeof dlg.close === 'function') dlg.close();
+    try { it.run(); } catch (e) {}
+  }
+
+  window.openCommandPalette = function openCommandPalette() {
+    inp.value = '';
+    activeIdx = 0;
+    curItems = buildItems('');
+    render();
+    if (typeof dlg.showModal === 'function') {
+      if (!dlg.open) dlg.showModal();
+    } else {
+      dlg.open = true;
+    }
+    setTimeout(() => { inp.focus(); }, 0);
+  };
+
+  inp.addEventListener('input', () => {
+    activeIdx = 0;
+    curItems = buildItems(inp.value);
+    render();
+  });
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (curItems.length) { activeIdx = (activeIdx + 1) % curItems.length; render(); }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (curItems.length) { activeIdx = (activeIdx - 1 + curItems.length) % curItems.length; render(); }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      runItem(activeIdx);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (typeof dlg.close === 'function') dlg.close();
+    }
   });
 })();

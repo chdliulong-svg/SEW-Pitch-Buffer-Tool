@@ -75,8 +75,36 @@ def _arrow_col_to_float64(pa, col):
     return out
 
 
+class _LazyTimeStrings:
+    """按需格式化 datetime64[ms] 时间字符串，避免加载 18 万行高频文件时预分配大量 Python str。"""
+    __slots__ = ('_dt64', '_valid')
+
+    def __init__(self, dt64, valid):
+        self._dt64 = dt64
+        self._valid = valid
+
+    def __len__(self):
+        return int(len(self._dt64))
+
+    def __bool__(self):
+        return bool(len(self._dt64) > 0)
+
+    def __getitem__(self, idx):
+        if isinstance(idx, slice):
+            r = range(*idx.indices(len(self._dt64)))
+            return [self[i] for i in r]
+        i = int(idx)
+        if not self._valid[i]:
+            return ''
+        return str(self._dt64[i]).replace('T', ' ')
+
+    def __iter__(self):
+        for i in range(len(self._dt64)):
+            yield self[i]
+
+
 def _parse_time_column(pa, col, n_rows):
-    """快速将 Parquet 时间列解析为 (rel_seconds: float64[n], time_strings: list[str])。"""
+    """快速将 Parquet 时间列解析为 (rel_seconds: float64[n], time_strings: Sequence[str])。"""
     if col is None or n_rows <= 0:
         return np.arange(n_rows, dtype=np.float64), None
 
@@ -93,11 +121,7 @@ def _parse_time_column(pa, col, n_rows):
                 base_ms = int(ms_i64[first_idx])
                 rel = np.where(valid, (ms_i64 - base_ms) / 1000.0, np.nan).astype(np.float64)
                 _ffill_nan(rel)
-                strs = [
-                    str(x).replace('T', ' ') if ok else ''
-                    for x, ok in zip(dt64, valid)
-                ]
-                return rel, strs
+                return rel, _LazyTimeStrings(dt64, valid)
         except Exception:
             pass
 
@@ -168,12 +192,14 @@ def _ffill_nan(arr):
     if not np.any(valid):
         arr[:] = np.arange(len(arr), dtype=np.float64)
         return
+    if np.all(valid):
+        return
     first = int(np.argmax(valid))
+    idx = np.where(valid, np.arange(len(arr), dtype=np.int64), 0)
+    np.maximum.accumulate(idx, out=idx)
     if first > 0:
-        arr[:first] = arr[first]
-    for i in range(first + 1, len(arr)):
-        if not np.isfinite(arr[i]):
-            arr[i] = arr[i - 1]
+        idx[:first] = first
+    arr[:] = arr[idx]
 
 
 def _collect_hf_mapping(cfg, schema_set):

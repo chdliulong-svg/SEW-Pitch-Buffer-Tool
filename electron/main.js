@@ -1,9 +1,10 @@
 const { app, BrowserWindow, dialog, Menu } = require('electron');
 
-// 在当前桌面/远程会话环境下，GPU 子进程可能无法启动，导致 Electron 直接退出。
-// 把兼容开关写进主进程，安装版无需额外命令行参数。
+// 仅在远程桌面（RDP）或显式指定 SPOT_DISABLE_GPU=1 时禁用 GPU，本地物理桌面保留硬件加速以支持 Plotly WebGL
 app.commandLine.appendSwitch('no-sandbox');
-app.commandLine.appendSwitch('disable-gpu');
+if (process.env.SPOT_DISABLE_GPU === '1' || /^RDP-/i.test(process.env.SESSIONNAME || '')) {
+  app.commandLine.appendSwitch('disable-gpu');
+}
 
 const { spawn, execFileSync } = require('child_process');
 const net = require('net');
@@ -159,42 +160,83 @@ function appIconPath() {
   return fs.existsSync(packed) ? packed : undefined;
 }
 
-function startSidecar(port) {
+const SIDECAR_LOG_MAX_CHARS = 65536;
+function appendSidecarLog(text) {
+  if (!text) return;
+  sidecarLog += text;
+  if (sidecarLog.length > SIDECAR_LOG_MAX_CHARS) {
+    sidecarLog = sidecarLog.slice(-SIDECAR_LOG_MAX_CHARS);
+  }
+}
+
+function startSidecar() {
   const exe = sidecarPath();
   if (!fs.existsSync(exe)) {
-    throw new Error('找不到 Python sidecar:\n' + exe + '\n请先运行 sidecar 打包。');
+    return Promise.reject(new Error('找不到 Python sidecar:\n' + exe + '\n请先运行 sidecar 打包。'));
   }
 
   sidecarLog = '';
-  logLine('spawning sidecar: ' + exe + ' --port ' + port);
-  sidecar = spawn(exe, ['--port', String(port)], {
+  logLine('spawning sidecar: ' + exe + ' --port 0');
+  sidecar = spawn(exe, ['--port', '0'], {
     cwd: path.dirname(exe),
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 
-  sidecar.stdout.on('data', (chunk) => {
-    const text = chunk.toString();
-    sidecarLog += text;
-    logLine('sidecar stdout: ' + text.trim());
-  });
-  sidecar.stderr.on('data', (chunk) => {
-    const text = chunk.toString();
-    sidecarLog += text;
-    logLine('sidecar stderr: ' + text.trim());
-  });
-  sidecar.on('error', (error) => {
-    logLine('sidecar error: ' + error.message);
-  });
-  sidecar.on('exit', (code, signal) => {
-    logLine('sidecar exited: code=' + code + ' signal=' + signal);
-    sidecar = null;
-    if (!app.isQuitting) {
-      dialog.showErrorBox(
-        'Python 后端已退出',
-        '退出码: ' + code + ' / 信号: ' + signal + '\n\n' + sidecarLog.slice(-4000)
-      );
-    }
+  return new Promise((resolve, reject) => {
+    let resolved = false;
+    let stdoutBuf = '';
+    const portTimer = setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        reject(new Error('等待 Python sidecar 分配端口超时。\n\n' + sidecarLog.slice(-4000)));
+      }
+    }, 20000);
+
+    sidecar.stdout.on('data', (chunk) => {
+      const text = chunk.toString();
+      appendSidecarLog(text);
+      logLine('sidecar stdout: ' + text.trim());
+      if (!resolved) {
+        stdoutBuf += text;
+        const m = stdoutBuf.match(/SIDECAR_PORT=(\d+)/);
+        if (m) {
+          const p = parseInt(m[1], 10);
+          if (p > 0 && p < 65536) {
+            resolved = true;
+            clearTimeout(portTimer);
+            resolve(p);
+          }
+        }
+      }
+    });
+    sidecar.stderr.on('data', (chunk) => {
+      const text = chunk.toString();
+      appendSidecarLog(text);
+      logLine('sidecar stderr: ' + text.trim());
+    });
+    sidecar.on('error', (error) => {
+      logLine('sidecar error: ' + error.message);
+      if (!resolved) {
+        resolved = true;
+        clearTimeout(portTimer);
+        reject(error);
+      }
+    });
+    sidecar.on('exit', (code, signal) => {
+      logLine('sidecar exited: code=' + code + ' signal=' + signal);
+      sidecar = null;
+      if (!resolved) {
+        resolved = true;
+        clearTimeout(portTimer);
+        reject(new Error('Python sidecar 提前退出 (code=' + code + ', signal=' + signal + ')。\n\n' + sidecarLog.slice(-4000)));
+      } else if (!app.isQuitting) {
+        dialog.showErrorBox(
+          'Python 后端已退出',
+          '退出码: ' + code + ' / 信号: ' + signal + '\n\n' + sidecarLog.slice(-4000)
+        );
+      }
+    });
   });
 }
 
@@ -299,9 +341,8 @@ async function bootstrap() {
   try {
     logLine('bootstrap start');
     Menu.setApplicationMenu(null);
-    const port = await getFreePort();
-    logLine('free port: ' + port);
-    startSidecar(port);
+    const port = await startSidecar();
+    logLine('sidecar bound port: ' + port);
     await waitHealth(port);
     const health = await fetchHealthJson(port);
     logLine('health info: version=' + (health && health.version) +

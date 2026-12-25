@@ -263,7 +263,21 @@ function handlePlotWheel(ev) {
   }
 
   if (Object.keys(upd).length) {
-    try { Plotly.relayout(S.plotEl, upd); } catch (e) {}
+    if (typeof requestAnimationFrame === 'function') {
+      S._pendingWheelUpd = Object.assign(S._pendingWheelUpd || {}, upd);
+      if (!S._wheelRaf) {
+        S._wheelRaf = requestAnimationFrame(() => {
+          S._wheelRaf = 0;
+          const batch = S._pendingWheelUpd;
+          S._pendingWheelUpd = null;
+          if (batch && S.plotEl) {
+            try { Plotly.relayout(S.plotEl, batch); } catch (e) {}
+          }
+        });
+      }
+    } else {
+      try { Plotly.relayout(S.plotEl, upd); } catch (e) {}
+    }
   }
 }
 
@@ -1560,6 +1574,12 @@ async function redraw(explicitXR) {
   const reqFileId = S.activeFileId;
   const reqSid = S.sessionId;
   const seq = ++_redrawSeq;
+  if (S._redrawAbortCtrl) {
+    try { S._redrawAbortCtrl.abort(); } catch (e) {}
+    S._redrawAbortCtrl = null;
+  }
+  const reqCtrl = (typeof AbortController === 'function') ? new AbortController() : null;
+  S._redrawAbortCtrl = reqCtrl;
   showOverlay('正在取数…');
 
   // 安全性：无论发生什么，最多 45 秒后强制关闭遮罩
@@ -1576,23 +1596,31 @@ async function redraw(explicitXR) {
       keys: uniqKeys,
       maxPoints: DEFAULT_MAX_POINTS,
     };
+    if (explicitXR && isFinite(explicitXR.min) && isFinite(explicitXR.max) && explicitXR.max > explicitXR.min) {
+      body.tMin = explicitXR.min;
+      body.tMax = explicitXR.max;
+    }
     const res = await apiWithTimeout('/api/series', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: reqCtrl ? reqCtrl.signal : undefined,
     }, 40000);
 
     const rec = reqFileId && S.files ? S.files.find((f) => f.id === reqFileId) : null;
-    if (rec) rec.lastSeries = res;
+    if (rec && !(body.tMin !== undefined && body.tMax !== undefined)) rec.lastSeries = res;
 
     // 若期间用户又发起了新的 redraw 或已切换到其他文件，不覆盖当前画布
     if (seq !== _redrawSeq || reqFileId !== S.activeFileId) return;
 
+    S._lastFetchedXR = (body.tMin !== undefined && body.tMax !== undefined)
+      ? { min: body.tMin, max: body.tMax } : null;
     S.lastSeries = res;
     drawPlot(res, page, explicitXR);
     renderStats(res, explicitXR);
     markPlotted();
   } catch (err) {
+    if (err && err.name === 'CancelledError') return;
     if (err && /会话不存在|已过期/.test(err.message || '') && reqFileId && S.files) {
       const rec = S.files.find((f) => f.id === reqFileId);
       if (rec) {
@@ -1605,16 +1633,31 @@ async function redraw(explicitXR) {
     }
   } finally {
     clearTimeout(watchdog);
+    if (S._redrawAbortCtrl === reqCtrl) S._redrawAbortCtrl = null;
     if (seq === _redrawSeq) hideOverlay();
   }
 }
 
 /**
- * 带超时的 fetch：后端卡死或无响应时不会永久挂起
+ * 带超时的 fetch：后端卡死或无响应时不会永久挂起；支持外部 AbortSignal 主动取消
  */
 async function apiWithTimeout(url, opts, timeoutMs) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs || 30000);
+  let timedOut = false;
+  let extCancelled = false;
+  const extSig = opts && opts.signal;
+  const onExtAbort = () => { extCancelled = true; ctrl.abort(); };
+  if (extSig) {
+    if (extSig.aborted) {
+      const ce = new Error('请求已取消');
+      ce.name = 'CancelledError';
+      throw ce;
+    }
+    if (typeof extSig.addEventListener === 'function') {
+      extSig.addEventListener('abort', onExtAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs || 30000);
   try {
     const r = await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
     if (!r.ok) {
@@ -1627,7 +1670,12 @@ async function apiWithTimeout(url, opts, timeoutMs) {
     }
     return await r.json();
   } catch (e) {
-    if (e.name === 'AbortError') {
+    if (extCancelled) {
+      const ce = new Error('请求已取消');
+      ce.name = 'CancelledError';
+      throw ce;
+    }
+    if (e.name === 'AbortError' || timedOut) {
       throw new Error('请求超时（后端无响应）');
     }
     if (e instanceof TypeError) {
@@ -1636,6 +1684,9 @@ async function apiWithTimeout(url, opts, timeoutMs) {
     throw e;
   } finally {
     clearTimeout(timer);
+    if (extSig && typeof extSig.removeEventListener === 'function') {
+      extSig.removeEventListener('abort', onExtAbort);
+    }
   }
 }
 
@@ -1961,10 +2012,12 @@ function drawPlot(res, page, explicitXR, explicitYR, keepHist) {
         }
       }
 
+      const useWebGL = (typeof window !== 'undefined' && typeof document !== 'undefined')
+        && (((res.series && res.series.length) || 1) * t.length > 12000);
       const trace = {
         x: t,
         y: yVals,
-        type: 'scatter',
+        type: useWebGL ? 'scattergl' : 'scatter',
         mode: showPoints ? 'lines+markers' : 'lines',
         visible: c.hidden ? 'legendonly' : true,
         name: `${axisLabel(s.axis)} ${s.label}` + (s.unit ? ` [${s.unit}]` : ''),
@@ -2562,6 +2615,67 @@ function onPlotRelayout(ev) {
     renderStats(S.lastSeries, r);
   }
   if (typeof syncEventTimelineWindow === 'function') syncEventTimelineWindow();
+  scheduleZoomHighResRefetch(r, ev);
+}
+
+/** 大文件降采样状态下，缩放到局部时间窗时防抖重拉该区间高分辨率数据 */
+function scheduleZoomHighResRefetch(r, ev) {
+  if (typeof fetch !== 'function' || !S.sessionId || !S.lastSeries) return;
+  const nTotal = S.lastSeries.nTotal || 0;
+  const nPoints = S.lastSeries.nPoints || 0;
+  const isReset = !!(ev && ev['xaxis.autorange']);
+  if (nTotal <= nPoints && !S._lastFetchedXR) return;
+  if (S._zoomRefetchTimer) {
+    clearTimeout(S._zoomRefetchTimer);
+    S._zoomRefetchTimer = null;
+  }
+  const fullMin = (S.overview && S.overview.meta && typeof S.overview.meta.tMin === 'number')
+    ? S.overview.meta.tMin : S.lastSeries.t[0];
+  const fullMax = (S.overview && S.overview.meta && typeof S.overview.meta.tMax === 'number')
+    ? S.overview.meta.tMax : S.lastSeries.t[S.lastSeries.t.length - 1];
+  const fullSpan = Math.max(1e-6, fullMax - fullMin);
+  const reqSpan = Math.max(0, r.max - r.min);
+  const targetXR = (isReset || reqSpan >= fullSpan * 0.92) ? null : { min: r.min, max: r.max };
+  if (!targetXR && !S._lastFetchedXR) return;
+  if (targetXR && S._lastFetchedXR
+      && Math.abs(targetXR.min - S._lastFetchedXR.min) < fullSpan * 0.005
+      && Math.abs(targetXR.max - S._lastFetchedXR.max) < fullSpan * 0.005) {
+    return;
+  }
+  S._zoomRefetchTimer = setTimeout(async () => {
+    S._zoomRefetchTimer = null;
+    const page = S.pages[S.curPage];
+    const allCurves = getPageAllCurves(page);
+    if (!page || !allCurves.length || !S.sessionId) return;
+    const uniqKeys = [];
+    const seen = new Set();
+    allCurves.forEach((c) => {
+      const id = `${c.axis}|${c.key}`;
+      if (!seen.has(id)) {
+        seen.add(id);
+        uniqKeys.push({ axis: c.axis, key: c.key });
+      }
+    });
+    const reqSid = S.sessionId;
+    const reqFileId = S.activeFileId;
+    const body = { sessionId: reqSid, keys: uniqKeys, maxPoints: DEFAULT_MAX_POINTS };
+    if (targetXR) {
+      body.tMin = targetXR.min;
+      body.tMax = targetXR.max;
+    }
+    try {
+      const res = await apiWithTimeout('/api/series', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }, 25000);
+      if (reqSid !== S.sessionId || reqFileId !== S.activeFileId) return;
+      S._lastFetchedXR = targetXR;
+      S.lastSeries = res;
+      drawPlot(res, page, targetXR, null, true);
+      if (S.statsWindowOnly) renderStats(res, targetXR);
+    } catch (_e) { /* 静默忽略局部重采样失败，保留现有视图 */ }
+  }, 260);
 }
 
 /** 计算指定时间窗 [xMin, xMax] 内的曲线统计指标（纯函数） */

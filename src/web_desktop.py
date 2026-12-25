@@ -19,13 +19,17 @@ import urllib.request
 
 import user_data
 
-# QtWebEngine 在部分远程/受限桌面会话里渲染进程会被沙箱或 GPU 拦住，
-# 导致窗口空白；这里在导入 pywebview 前显式放宽。
+# 仅在远程桌面（RDP）或显式指定 SPOT_DISABLE_GPU=1 时禁用 GPU，本地物理桌面保留硬件加速
 os.environ.setdefault('QTWEBENGINE_DISABLE_SANDBOX', '1')
-os.environ.setdefault(
-    'QTWEBENGINE_CHROMIUM_FLAGS',
-    '--no-sandbox --disable-gpu --enable-unsafe-swiftshader',
-)
+if os.environ.get('SPOT_DISABLE_GPU') == '1' or (
+    os.environ.get('SESSIONNAME', '').upper().startswith('RDP-')
+):
+    os.environ.setdefault(
+        'QTWEBENGINE_CHROMIUM_FLAGS',
+        '--no-sandbox --disable-gpu --enable-unsafe-swiftshader',
+    )
+else:
+    os.environ.setdefault('QTWEBENGINE_CHROMIUM_FLAGS', '--no-sandbox')
 
 
 def _fix_webview_dlls(bundle_root):

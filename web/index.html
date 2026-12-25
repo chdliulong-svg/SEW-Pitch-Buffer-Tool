@@ -87,6 +87,7 @@
       </div>
       <div class="tree-pills" id="treePills">
         <button type="button" class="pill active" data-cat="all">全部</button>
+        <button type="button" class="pill" data-cat="fav" title="仅显示已星标收藏的常用信号">⭐常用</button>
         <button type="button" class="pill" data-cat="fired">❗已触发</button>
         <button type="button" class="pill" data-cat="changed" title="仅显示记录期内发生过变化的信号/bit">有变化</button>
         <button type="button" class="pill" data-cat="analog">模拟量</button>
@@ -378,10 +379,11 @@
           <div class="empty-card">
             <div class="empty-icon">📈</div>
             <div class="empty-title">暂无波形数据</div>
-            <div class="empty-desc">拖入 <code>.sec</code> Buffer 或 <code>.csv</code> 解密宽表到此处，或点击下方按钮打开文件；已有数据时双击左侧信号即可作图。</div>
+            <div class="empty-desc">拖入 <code>.sec</code> Buffer、<code>.csv</code> 宽表或 <code>.parquet</code> 高频文件到此处，或点击下方按钮打开；已有数据时双击左侧信号或按 <code>Ctrl+K</code> 快速搜索作图。</div>
             <div class="empty-actions">
-              <label class="btn primary" for="fileInput" id="btnEmptyOpen">📂 选择 .sec / .csv 文件</label>
+              <label class="btn primary" for="fileInput" id="btnEmptyOpen">📂 选择本地文件</label>
               <button type="button" class="btn" id="btnEmptyOnline">🌐 在线 Buffer 获取</button>
+              <button type="button" class="btn" id="btnEmptyHF">⚡ 高频文件获取</button>
             </div>
           </div>
         </div>
@@ -411,8 +413,8 @@
 <div class="dropzone" id="dropzone">
   <div class="dropzone-inner">
     <div class="dropzone-icon">📂</div>
-    <div class="dropzone-title">松开以打开 Buffer 文件</div>
-    <div class="dropzone-hint">支持 .sec Buffer / .csv 解密宽表</div>
+    <div class="dropzone-title">松开以打开数据文件</div>
+    <div class="dropzone-hint">支持 .sec Buffer / .csv 解密宽表 / .parquet 高频数据</div>
   </div>
 </div>
 
@@ -899,6 +901,15 @@
       <button type="submit" class="btn primary tiny" id="btnBpPlot">📈 解析并绘图</button>
     </div>
   </form>
+</dialog>
+
+<!-- Ctrl+K 快速命令面板 -->
+<dialog class="info-dialog cmd-palette-dialog" id="cmdPaletteModal" closedby="any" aria-label="快速命令与信号搜索">
+  <div class="cmd-pal-head">
+    <input type="text" id="cmdPaletteInput" class="cmd-pal-input" placeholder="输入信号名、预设或操作（如：电流、跟随误差、高频、FFT）…" autocomplete="off">
+    <span class="cmd-pal-kbd">Esc</span>
+  </div>
+  <div class="cmd-pal-list" id="cmdPaletteList"></div>
 </dialog>
 
 <script src="/static/vendor/plotly.min.js"></script>

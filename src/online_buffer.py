@@ -82,17 +82,31 @@ def _d2x_get_json(endpoint, payload=None, timeout=15.0):
 
     conn_cls = http.client.HTTPSConnection if u.scheme == 'https' else http.client.HTTPConnection
     port = u.port or (443 if u.scheme == 'https' else 80)
-    conn = conn_cls(u.hostname, port, timeout=timeout)
-    try:
-        conn.request('GET', full_path, body=body_bytes, headers=headers)
-        resp = conn.getresponse()
-        raw = resp.read()
-    except TimeoutError as exc:
-        raise OnlineBufferError('连接 D2X 服务超时（%s）' % cfg['base_url'], 504) from exc
-    except OSError as exc:
-        raise OnlineBufferError('无法连接 D2X 服务（%s）：%s' % (cfg['base_url'], exc), 502) from exc
-    finally:
-        conn.close()
+    retry_delays = (0.3, 0.8)
+    resp = None
+    raw = b''
+    for attempt in range(len(retry_delays) + 1):
+        conn = conn_cls(u.hostname, port, timeout=timeout)
+        try:
+            conn.request('GET', full_path, body=body_bytes, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read()
+        except TimeoutError as exc:
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+                continue
+            raise OnlineBufferError('连接 D2X 服务超时（%s）' % cfg['base_url'], 504) from exc
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt < len(retry_delays):
+                time.sleep(retry_delays[attempt])
+                continue
+            raise OnlineBufferError('无法连接 D2X 服务（%s）：%s' % (cfg['base_url'], exc), 502) from exc
+        finally:
+            conn.close()
+        if resp.status in (502, 503, 504) and attempt < len(retry_delays):
+            time.sleep(retry_delays[attempt])
+            continue
+        break
 
     if resp.status >= 400:
         snippet = raw[:200].decode('utf-8', errors='replace').strip()

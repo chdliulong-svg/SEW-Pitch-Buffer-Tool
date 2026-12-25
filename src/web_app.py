@@ -33,6 +33,7 @@ import logging
 import secrets
 import time
 import uuid
+import asyncio
 import argparse
 import threading
 import traceback
@@ -81,6 +82,7 @@ SESSIONS_LOCK = threading.Lock()
 MAPPINGS_LOCK = threading.Lock()
 SESSION_TTL = 3600 * 6      # 6 小时过期
 MAX_SESSIONS = 32           # 最多保留 32 个活跃会话（超出按 LRU 淘汰）
+MAX_SESSION_MEM_MB = int(os.environ.get('PITCH_MAX_SESSION_MEM_MB', '1024'))
 
 MAX_UPLOAD_MB = 200
 
@@ -94,6 +96,8 @@ except Exception:
     AUTH_TTL = 365 * 86400
 MAX_AUTH_TOKENS = 1024
 AUTH_LOCK = threading.Lock()
+_LAST_AUTH_CLEANUP = 0.0
+_AUTH_CLEANUP_INTERVAL = 300.0
 _LOGIN_FAILS = {}  # ip -> [fail_count, lock_until]
 
 
@@ -193,15 +197,22 @@ def _cleanup_auth_tokens_locked(now=None):
 
 
 def _is_authenticated(request: Request) -> bool:
+    global _LAST_AUTH_CLEANUP
     tok = request.cookies.get(AUTH_COOKIE_NAME)
     if not tok:
         return False
     now = time.time()
     fp = _pwd_fingerprint()
     with AUTH_LOCK:
-        _cleanup_auth_tokens_locked(now)
+        if now - _LAST_AUTH_CLEANUP >= _AUTH_CLEANUP_INTERVAL:
+            _LAST_AUTH_CLEANUP = now
+            _cleanup_auth_tokens_locked(now)
         entry = AUTH_TOKENS.get(tok)
         if not isinstance(entry, dict) or entry.get('pfp') != fp:
+            return False
+        if (now - float(entry.get('ts', 0))) > AUTH_TTL:
+            AUTH_TOKENS.pop(tok, None)
+            _save_auth_tokens_locked()
             return False
         entry['ts'] = now
         return True
@@ -288,6 +299,37 @@ def _sweep_download_caches(active_paths):
         pass
 
 
+def _estimate_result_bytes(res):
+    """估算 BufferResult 占用的内存字节数，用于会话内存预算 LRU 淘汰。"""
+    total = 0
+    try:
+        if getattr(res, 't', None) is not None and hasattr(res.t, 'nbytes'):
+            total += int(res.t.nbytes)
+        for ax_sigs in (getattr(res, 'axes', None) or {}).values():
+            for sig in ax_sigs.values():
+                v = getattr(sig, 'v', None)
+                if v is not None and hasattr(v, 'nbytes'):
+                    total += int(v.nbytes)
+        ts = getattr(res, 'time_strings', None)
+        if isinstance(ts, list):
+            total += len(ts) * 72
+    except Exception:
+        pass
+    return total
+
+
+def _run_disk_cleanup_async(removed_items, active_paths, do_sweep):
+    """在锁外后台线程执行磁盘清理，避免阻塞 SESSIONS_LOCK。"""
+    def _worker():
+        for rv in removed_items:
+            _remove_upload_file(rv, active_paths=active_paths)
+        if do_sweep:
+            _sweep_orphan_uploads(active_paths, max_age=SESSION_TTL)
+            _sweep_download_caches(active_paths)
+    if removed_items or do_sweep:
+        threading.Thread(target=_worker, name='spot-disk-cleanup', daemon=True).start()
+
+
 def _cleanup_sessions_locked():
     global _LAST_SWEEP
     now = time.time()
@@ -300,17 +342,27 @@ def _cleanup_sessions_locked():
         oldest = sorted(SESSIONS.items(), key=lambda kv: kv[1]['created'])[:overflow]
         for k, _ in oldest:
             removed.append(SESSIONS.pop(k, None))
+    # 内存预算控制：至少保留最近 2 个会话，其余按 LRU 淘汰直到低于上限
+    max_bytes = max(128, MAX_SESSION_MEM_MB) * 1024 * 1024
+    total_bytes = sum(int(v.get('mem_bytes', 0)) for v in SESSIONS.values())
+    if total_bytes > max_bytes and len(SESSIONS) > 2:
+        for k, _ in sorted(SESSIONS.items(), key=lambda kv: kv[1]['created']):
+            if total_bytes <= max_bytes or len(SESSIONS) <= 2:
+                break
+            ev = SESSIONS.pop(k, None)
+            if ev is not None:
+                total_bytes -= int(ev.get('mem_bytes', 0))
+                removed.append(ev)
     active_paths = {
         os.path.abspath(v['path'])
         for v in SESSIONS.values()
         if v.get('path')
     }
-    for rv in removed:
-        _remove_upload_file(rv, active_paths=active_paths)
+    do_sweep = False
     if now - _LAST_SWEEP >= _SWEEP_INTERVAL:
         _LAST_SWEEP = now
-        _sweep_orphan_uploads(active_paths, max_age=SESSION_TTL)
-        _sweep_download_caches(active_paths)
+        do_sweep = True
+    return removed, active_paths, do_sweep
 
 
 # 服务启动时清理上次遗留的 _uploads 孤儿文件及过期下载缓存
@@ -320,12 +372,14 @@ _sweep_download_caches(set())
 
 def _get_session(sid):
     with SESSIONS_LOCK:
-        _cleanup_sessions_locked()
+        removed, active_paths, do_sweep = _cleanup_sessions_locked()
         s = SESSIONS.get(sid)
-        if s is None:
-            raise HTTPException(404, '会话不存在或已过期，请重新上传文件')
-        s['created'] = time.time()     # 续期
-        return s
+        if s is not None:
+            s['created'] = time.time()     # 续期
+    _run_disk_cleanup_async(removed, active_paths, do_sweep)
+    if s is None:
+        raise HTTPException(404, '会话不存在或已过期，请重新上传文件')
+    return s
 
 
 def _sig_to_json(sig):
@@ -531,14 +585,18 @@ def _decode_and_register(path, display_name, mapping_config=None, vendor=None):
         raise HTTPException(500, '解码失败（%s）' % type(exc).__name__)
 
     sid = uuid.uuid4().hex[:16]
+    mem_bytes = _estimate_result_bytes(res)
     with SESSIONS_LOCK:
         SESSIONS[sid] = {
             'result': res,
             'path': path,
             'name': display_name,
             'created': time.time(),
+            'mem_bytes': mem_bytes,
+            '_lock': threading.RLock(),
         }
-        _cleanup_sessions_locked()
+        removed, active_paths, do_sweep = _cleanup_sessions_locked()
+    _run_disk_cleanup_async(removed, active_paths, do_sweep)
     return sid, res
 
 
@@ -845,22 +903,34 @@ async def hf_fetch(req: HFFetchReq):
         if req.hours:
             if len(req.hours) > 24:
                 raise hf_data.HFDataError('单次批量下载最多支持 24 个小时文件', 400)
+            valid_items = []
             for item in req.hours:
                 d_s = str((item or {}).get('day') or '').strip()
                 h_s = str((item or {}).get('hour') or '').strip()
-                if not d_s or h_s == '':
-                    continue
-                try:
-                    if mode == 'new':
-                        got = await run_in_threadpool(
-                            hf_data.fetch_hf_new_hour, req.userId, req.farmId, req.wtId, d_s, h_s)
-                    else:
-                        t_st, t_ed = hf_data.build_time_window(d_s, h_s, None)
-                        got = await run_in_threadpool(
-                            hf_data.fetch_hf_legacy, req.userId, req.farmId, req.wtId, t_st, t_ed)
+                if d_s and h_s != '':
+                    valid_items.append((d_s, h_s))
+            sem = asyncio.Semaphore(4)
+
+            async def _fetch_one(d_s, h_s):
+                async with sem:
+                    try:
+                        if mode == 'new':
+                            got = await run_in_threadpool(
+                                hf_data.fetch_hf_new_hour, req.userId, req.farmId, req.wtId, d_s, h_s)
+                        else:
+                            t_st, t_ed = hf_data.build_time_window(d_s, h_s, None)
+                            got = await run_in_threadpool(
+                                hf_data.fetch_hf_legacy, req.userId, req.farmId, req.wtId, t_st, t_ed)
+                        return got, None
+                    except hf_data.HFDataError as exc:
+                        return [], '%s %s时: %s' % (d_s, str(h_s).zfill(2), exc)
+
+            batch_res = await asyncio.gather(*(_fetch_one(d_s, h_s) for d_s, h_s in valid_items))
+            for got, err_msg in batch_res:
+                if got:
                     all_files.extend(got)
-                except hf_data.HFDataError as exc:
-                    errors.append('%s %s时: %s' % (d_s, str(h_s).zfill(2), exc))
+                if err_msg:
+                    errors.append(err_msg)
             if not all_files and errors:
                 raise hf_data.HFDataError('；'.join(errors[:3]), 502)
         elif (req.filename or '').strip():
@@ -1082,9 +1152,14 @@ def check_mapping_against_sample(req: CheckSampleReq):
         sname = secs[0] if secs else None
     if not sname:
         raise HTTPException(404, 'samples 目录下没有可用的 .sec 样本文件')
-    sp = os.path.join(paths.SAMPLES_DIR, sname)
-    if not os.path.isfile(sp):
-        raise HTTPException(404, '样本不存在: %s' % sname)
+    safe_sname = os.path.basename(str(sname).strip())
+    if not safe_sname or safe_sname != str(sname).strip() or '..' in safe_sname:
+        raise HTTPException(400, '非法样本文件名')
+    samples_root = os.path.abspath(paths.SAMPLES_DIR)
+    sp = os.path.abspath(os.path.join(samples_root, safe_sname))
+    if os.path.commonpath([samples_root, sp]) != samples_root or not os.path.isfile(sp):
+        raise HTTPException(404, '样本不存在: %s' % safe_sname)
+    sname = safe_sname
 
     cols, meta = read_sec_raw(sp)
     codes = set(meta.get('codes', cols.keys()))
@@ -1409,7 +1484,7 @@ class SeriesReq(BaseModel):
 
 def _downsample_indices(sel, series_vals, maxp):
     """
-    降采样索引选择：按段保留「首 / 尾 / 峰 / 谷」，保证尖峰与故障跳变不丢。
+    向量化降采样索引选择：按段保留「首 / 尾 / 峰 / 谷」，保证尖峰与故障跳变不丢。
     """
     n = len(sel)
     maxp = max(200, int(maxp))
@@ -1420,29 +1495,48 @@ def _downsample_indices(sel, series_vals, maxp):
     nseg = max(40, maxp // (4 * k))
     nseg = min(nseg, n)
 
-    bounds = np.linspace(0, n, nseg + 1).astype(int)
+    # 均匀分块（按步长切片，向量化求每块 argmin / argmax）
+    step = n // nseg
+    if step <= 1:
+        return sel
+    n_blocks = n // step
+    usable = n_blocks * step
+    offsets = (np.arange(n_blocks, dtype=np.int64) * step)
 
-    picked = {0, n - 1}
-    for a, b in zip(bounds[:-1], bounds[1:]):
-        if b <= a:
+    parts = [
+        np.array([0, n - 1], dtype=np.int64),
+        offsets,
+        offsets + (step - 1),
+    ]
+    if usable < n:
+        parts.append(np.array([usable, n - 1], dtype=np.int64))
+
+    for v in series_vals:
+        if v.size < usable:
             continue
-        picked.add(a)
-        picked.add(b - 1)
-        for v in series_vals:
-            seg = v[a:b]
-            if seg.size == 0:
-                continue
-            finite = np.isfinite(seg)
-            if not finite.any():
-                continue
-            idx = np.flatnonzero(finite)
-            sub = seg[idx]
-            picked.add(a + int(idx[int(np.argmin(sub))]))
-            picked.add(a + int(idx[int(np.argmax(sub))]))
+        blk = np.asarray(v[:usable], dtype=np.float64).reshape(n_blocks, step)
+        fin = np.isfinite(blk)
+        has_fin = np.any(fin, axis=1)
+        if np.any(has_fin):
+            hi_blk = np.where(fin, blk, -np.inf)
+            lo_blk = np.where(fin, blk, np.inf)
+            valid_blocks = np.flatnonzero(has_fin)
+            parts.append(offsets[valid_blocks] + np.argmax(hi_blk[valid_blocks], axis=1))
+            parts.append(offsets[valid_blocks] + np.argmin(lo_blk[valid_blocks], axis=1))
+        if usable < n:
+            tail = np.asarray(v[usable:n], dtype=np.float64)
+            tfin = np.isfinite(tail)
+            if np.any(tfin):
+                tidx = np.flatnonzero(tfin)
+                tsub = tail[tidx]
+                parts.append(np.array([
+                    usable + int(tidx[int(np.argmin(tsub))]),
+                    usable + int(tidx[int(np.argmax(tsub))]),
+                ], dtype=np.int64))
 
-    out = np.array(sorted(picked), dtype=int)
+    out = np.unique(np.concatenate(parts))
     if len(out) > maxp:
-        keep = np.unique(np.linspace(0, len(out) - 1, maxp).astype(int))
+        keep = np.unique(np.linspace(0, len(out) - 1, maxp).astype(np.int64))
         out = out[keep]
     return sel[out]
 
@@ -1656,15 +1750,55 @@ def _resolve_bit_signal(res, s_dict, axis, key):
 
 
 def _resolve_any_signal(res, s_dict, axis, key):
-    """统一解析常规信号、按位解析(__bit__)、派生(__derived__)与未映射原始(__raw__)信号。"""
+    """统一解析常规信号、按位解析(__bit__)、派生(__derived__)与未映射原始(__raw__)信号（带会话级缓存）。"""
     sig = res.axes.get(axis, {}).get(key)
-    if sig is None and key.startswith('__bit__:'):
-        sig = _resolve_bit_signal(res, s_dict, axis, key)
-    elif sig is None and key.startswith('__derived__:'):
-        sig = _resolve_derived_signal(res, axis, key)
-    elif sig is None and key.startswith('__raw__:'):
-        sig = _get_raw_channel_sig(res, s_dict, key)
-    return sig
+    if sig is not None:
+        return sig
+    slock = s_dict.get('_lock')
+    ck = (axis, key)
+    if key.startswith(('__bit__:', '__derived__:')):
+        if slock is not None:
+            with slock:
+                dcache = s_dict.setdefault('_derived_cache', {})
+                if ck in dcache:
+                    return dcache[ck]
+        else:
+            dcache = s_dict.setdefault('_derived_cache', {})
+            if ck in dcache:
+                return dcache[ck]
+        if key.startswith('__bit__:'):
+            sig = _resolve_bit_signal(res, s_dict, axis, key)
+        else:
+            sig = _resolve_derived_signal(res, axis, key)
+        if sig is not None:
+            if slock is not None:
+                with slock:
+                    s_dict.setdefault('_derived_cache', {})[ck] = sig
+            else:
+                s_dict.setdefault('_derived_cache', {})[ck] = sig
+        return sig
+    if key.startswith('__raw__:'):
+        if slock is not None:
+            with slock:
+                return _get_raw_channel_sig(res, s_dict, key)
+        return _get_raw_channel_sig(res, s_dict, key)
+    return None
+
+
+def _select_time_indices(t_all, s_dict, lo, hi):
+    """单调时间轴优先走 O(log N) 二分切片，非单调时回退全表扫描。"""
+    n = len(t_all)
+    if n == 0:
+        return np.arange(0, dtype=np.int64)
+    mono = s_dict.get('_t_monotonic')
+    if mono is None:
+        mono = bool(n <= 1 or (np.all(np.isfinite(t_all)) and np.all(t_all[1:] >= t_all[:-1])))
+        s_dict['_t_monotonic'] = mono
+    if mono:
+        i0 = int(np.searchsorted(t_all, lo, side='left'))
+        i1 = int(np.searchsorted(t_all, hi, side='right'))
+        return np.arange(i0, i1, dtype=np.int64)
+    return np.where((t_all >= lo) & (t_all <= hi))[0]
 
 
 @app.post('/api/series')
@@ -1675,13 +1809,18 @@ def series(req: SeriesReq):
     res = s['result']
     t_all = res.t
     full_range = req.start is None and req.end is None
-    stats_cache = s.setdefault('stats_cache', {})
+    slock = s.get('_lock')
+    if slock is not None:
+        with slock:
+            stats_cache = s.setdefault('stats_cache', {})
+    else:
+        stats_cache = s.setdefault('stats_cache', {})
 
     # 时间范围
     if not full_range:
         lo = req.start if req.start is not None else float(t_all[0])
         hi = req.end if req.end is not None else float(t_all[-1])
-        sel = np.where((t_all >= lo) & (t_all <= hi))[0]
+        sel = _select_time_indices(t_all, s, lo, hi)
     else:
         sel = np.arange(len(t_all))
 
@@ -1716,13 +1855,27 @@ def series(req: SeriesReq):
             continue
         v = sig.v
         vals = v[idx_sel]
-        data = np.where(np.isnan(vals), None, vals).tolist() if vals.size else []
+        if vals.size:
+            if np.isnan(vals).any():
+                data = [None if math.isnan(x) else x for x in vals.tolist()]
+            else:
+                data = vals.tolist()
+        else:
+            data = []
         if full_range and len(sel) == len(v):
             ck = (axis, key)
-            st_val = stats_cache.get(ck)
+            if slock is not None:
+                with slock:
+                    st_val = stats_cache.get(ck)
+            else:
+                st_val = stats_cache.get(ck)
             if st_val is None:
                 st_val = _stats(v)
-                stats_cache[ck] = st_val
+                if slock is not None:
+                    with slock:
+                        stats_cache[ck] = st_val
+                else:
+                    stats_cache[ck] = st_val
         else:
             st_val = _stats(v[sel])
         out_series.append({
@@ -1738,10 +1891,10 @@ def series(req: SeriesReq):
             'stats': st_val,
         })
 
+    ts_src = res.time_strings
     return JSONResponse({
-        't': [float(x) for x in t_sel],
-        'timeStrings': [res.time_strings[i] if res.time_strings else ''
-                        for i in idx_sel],
+        't': t_sel.tolist(),
+        'timeStrings': [ts_src[int(i)] if ts_src else '' for i in idx_sel],
         'series': out_series,
         'nPoints': int(len(idx_sel)),
         'nTotal': int(len(t_all)),
@@ -1766,6 +1919,88 @@ def _stats(arr):
 # ============================================================
 # 状态快照（故障卡片/快照）
 # ============================================================
+def _get_snapshot_static(res, s_dict):
+    """缓存文件级不变的故障全程统计（seen / errorBit 全程统计），避免每次快照全表重扫。"""
+    slock = s_dict.get('_lock')
+    if slock is not None:
+        with slock:
+            cached = s_dict.get('_snapshot_static_cache')
+            if cached is not None:
+                return cached
+    elif '_snapshot_static_cache' in s_dict:
+        return s_dict['_snapshot_static_cache']
+
+    valid_dt = None
+    if len(res.t) > 1:
+        dt_arr = np.diff(res.t)
+        valid_dt = np.where(np.isfinite(dt_arr) & (dt_arr > 0), dt_arr, 0.0)
+
+    axes_static = {}
+    for a in (1, 2, 3):
+        sigs = res.axes.get(a, {})
+        seen = []
+        fault_sigs = []
+        for k, sg in sigs.items():
+            meta = sg.meta or {}
+            if not (meta.get('code') and meta.get('level')):
+                continue
+            if not _is_numeric(sg):
+                continue
+            fault_sigs.append((k, sg, meta))
+            if np.any(sg.v > 0):
+                nz = np.where(sg.v > 0)[0]
+                s_idx, e_idx = int(nz[0]), int(nz[-1])
+                seen.append({
+                    'key': k,
+                    'bit': meta.get('bit'), 'code': meta.get('code'),
+                    'label': sg.label, 'level': meta.get('level'),
+                    'startIdx': s_idx, 'endIdx': e_idx,
+                    'startT': float(res.t[s_idx]) if len(res.t) > s_idx and np.isfinite(res.t[s_idx]) else None,
+                    'endT': float(res.t[e_idx]) if len(res.t) > e_idx and np.isfinite(res.t[e_idx]) else None,
+                })
+        seen.sort(key=lambda x: x['bit'])
+
+        eb_key = 'gPitch%dStatus2.bit2_STAT_ErrorActiv' % a
+        eb_sig = sigs.get(eb_key)
+        eb_ev = None
+        eb_seen = False
+        eb_first_t = None
+        eb_last_t = None
+        eb_edges = 0
+        eb_dur = 0.0
+        if eb_sig is not None and _is_numeric(eb_sig):
+            eb_ev = np.nan_to_num(eb_sig.v, nan=0.0) > 0
+            eb_nz = np.where(eb_ev)[0]
+            if len(eb_nz):
+                eb_seen = True
+                eb_first_t = float(res.t[int(eb_nz[0])]) if np.isfinite(res.t[int(eb_nz[0])]) else None
+                eb_last_t = float(res.t[int(eb_nz[-1])]) if np.isfinite(res.t[int(eb_nz[-1])]) else None
+                eb_int = eb_ev.astype(np.int8)
+                eb_edges = int(np.sum(np.diff(np.concatenate(([0], eb_int))) == 1))
+                if valid_dt is not None and len(res.t) == len(eb_ev):
+                    eb_dur = float(np.sum(valid_dt[eb_ev[:-1]]))
+
+        axes_static[a] = {
+            'seen': seen,
+            'fault_sigs': fault_sigs,
+            'eb_key': eb_key,
+            'eb_present': eb_sig is not None,
+            'eb_ev': eb_ev,
+            'eb_seen': eb_seen,
+            'eb_first_t': eb_first_t,
+            'eb_last_t': eb_last_t,
+            'eb_edges': eb_edges,
+            'eb_dur': round(eb_dur, 2),
+        }
+
+    if slock is not None:
+        with slock:
+            s_dict['_snapshot_static_cache'] = axes_static
+    else:
+        s_dict['_snapshot_static_cache'] = axes_static
+    return axes_static
+
+
 @app.get('/api/snapshot/{sid}')
 def snapshot(sid: str, t: float | None = None):
     """取某一时刻的三轴关键量 + 生效故障"""
@@ -1782,20 +2017,21 @@ def snapshot(sid: str, t: float | None = None):
     t_val = float(t_all[idx])
 
     KEY_ROWS = [
-        ('gPitPosEnc1[{}]', '编码器位置', '°', 0),
-        ('gPitSpeed[{}]', '实际速度', '°/s', 0),
-        ('gPitDrvCurrentInv[{}]', '驱动电流', 'A', 0),
-        ('gPitch{}DCBusVoltage', '母线电压', 'V', 1),
-        ('gPitAxisBattVolt[{}]', '备电电压', 'V', 0),
-        ('gAxis{}BattCap', '备电容量', '%', 1),
-        ('gPitMotorTemp[{}]', '电机温度', '℃', 0),
+        ('gPitPosEnc1[{}]', '编码器位置', '°', 0, ('编码器位置',), ('PosEnc',), ('AntiWT',)),
+        ('gPitSpeed[{}]', '实际速度', '°/s', 0, ('实际速度',), ('PitSpeed',), ('AntiWT',)),
+        ('gPitDrvCurrentInv[{}]', '驱动电流', 'A', 0, ('驱动电流',), ('DrvCurrent',), ()),
+        ('gPitch{}DCBusVoltage', '母线电压', 'V', 1, ('母线电压',), ('DCBusVoltage',), ()),
+        ('gPitAxisBattVolt[{}]', '备电电压', 'V', 0, ('备电电压', '电池电压'), ('BattVolt',), ()),
+        ('gAxis{}BattCap', '备电容量', '%', 1, ('备电容量', '电池容量'), ('BattCap',), ()),
+        ('gPitMotorTemp[{}]', '电机温度', '℃', 0, ('电机温度',), ('MotorTemp',), ()),
     ]
     rows = []
-    for tmpl, label, unit, mode in KEY_ROWS:
+    for tmpl, label, unit, mode, lterms, kterms, exterms in KEY_ROWS:
         vals = []
         for a in (1, 2, 3):
             key = tmpl.replace('{}', str(a if mode else a - 1))
-            sig = res.axes.get(a, {}).get(key)
+            ax_sigs = res.axes.get(a, {})
+            sig = _find_sig_by_hint(ax_sigs, (key,), lterms, kterms, exterms)
             if sig is None or not _is_numeric(sig) or idx >= len(sig.v) or not np.isfinite(sig.v[idx]):
                 vals.append(None)
             else:
@@ -1812,14 +2048,12 @@ def snapshot(sid: str, t: float | None = None):
         else:
             modes.append({'axis': a, 'mode': '—'})
 
-    valid_dt = None
-    if len(res.t) > 1:
-        dt_arr = np.diff(res.t)
-        valid_dt = np.where(np.isfinite(dt_arr) & (dt_arr > 0), dt_arr, 0.0)
+    axes_static = _get_snapshot_static(res, s)
 
     faults = []
     for a in (1, 2, 3):
         sigs = res.axes.get(a, {})
+        st_a = axes_static[a]
         raw = sigs.get('PFU32_%d_raw' % a)
         raw_val = int(raw.v[idx]) if raw is not None and idx < len(raw.v) and np.isfinite(raw.v[idx]) else 0
         b31 = (raw_val >> 31) & 1
@@ -1827,51 +2061,15 @@ def snapshot(sid: str, t: float | None = None):
         ftype = BM.PFU_FRAME_TYPE.get((b31, b30), 'Rsv')
 
         active = []
-        seen = []
-        for k, sg in sigs.items():
-            meta = sg.meta or {}
-            if not (meta.get('code') and meta.get('level')):
-                continue
-            if not _is_numeric(sg):
-                continue
+        for _k, sg, meta in st_a['fault_sigs']:
             if idx < len(sg.v) and sg.v[idx] > 0:
                 active.append({
                     'bit': meta.get('bit'), 'code': meta.get('code'),
                     'label': sg.label, 'level': meta.get('level'),
                 })
-            if np.any(sg.v > 0):
-                nz = np.where(sg.v > 0)[0]
-                s_idx, e_idx = int(nz[0]), int(nz[-1])
-                seen.append({
-                    'key': k,
-                    'bit': meta.get('bit'), 'code': meta.get('code'),
-                    'label': sg.label, 'level': meta.get('level'),
-                    'startIdx': s_idx, 'endIdx': e_idx,
-                    'startT': float(res.t[s_idx]) if len(res.t) > s_idx and np.isfinite(res.t[s_idx]) else None,
-                    'endT': float(res.t[e_idx]) if len(res.t) > e_idx and np.isfinite(res.t[e_idx]) else None,
-                })
 
-        eb_key = 'gPitch%dStatus2.bit2_STAT_ErrorActiv' % a
-        eb_sig = sigs.get(eb_key)
-        eb_at_trig = False
-        eb_seen = False
-        eb_first_t = None
-        eb_last_t = None
-        eb_edges = 0
-        eb_dur = 0.0
-        if eb_sig is not None and _is_numeric(eb_sig):
-            ev = np.nan_to_num(eb_sig.v, nan=0.0) > 0
-            if idx < len(ev):
-                eb_at_trig = bool(ev[idx])
-            eb_nz = np.where(ev)[0]
-            if len(eb_nz):
-                eb_seen = True
-                eb_first_t = float(res.t[int(eb_nz[0])]) if np.isfinite(res.t[int(eb_nz[0])]) else None
-                eb_last_t = float(res.t[int(eb_nz[-1])]) if np.isfinite(res.t[int(eb_nz[-1])]) else None
-                eb_int = ev.astype(np.int8)
-                eb_edges = int(np.sum(np.diff(np.concatenate(([0], eb_int))) == 1))
-                if valid_dt is not None and len(res.t) == len(ev):
-                    eb_dur = float(np.sum(valid_dt[ev[:-1]]))
+        eb_ev = st_a['eb_ev']
+        eb_at_trig = bool(eb_ev[idx]) if (eb_ev is not None and idx < len(eb_ev)) else False
 
         faults.append({
             'axis': a,
@@ -1880,16 +2078,16 @@ def snapshot(sid: str, t: float | None = None):
             'frameType': ftype,
             'frameLabel': BM.PFU_FRAME_LABEL.get(ftype, '?'),
             'active': sorted(active, key=lambda x: x['bit']),
-            'seen': sorted(seen, key=lambda x: x['bit']),
+            'seen': st_a['seen'],
             'errorBit': {
-                'key': eb_key,
-                'present': eb_sig is not None,
+                'key': st_a['eb_key'],
+                'present': st_a['eb_present'],
                 'atTrigger': eb_at_trig,
-                'seen': eb_seen,
-                'edges': eb_edges,
-                'firstT': eb_first_t,
-                'lastT': eb_last_t,
-                'duration': round(eb_dur, 2),
+                'seen': st_a['eb_seen'],
+                'edges': st_a['eb_edges'],
+                'firstT': st_a['eb_first_t'],
+                'lastT': st_a['eb_last_t'],
+                'duration': st_a['eb_dur'],
             },
         })
 
@@ -2621,10 +2819,29 @@ def compute_fft(req: FftReq):
         y = y - float(np.mean(y))
         win = np.hanning(y.size)
         spec = np.fft.rfft(y * win)
-        mag = (np.abs(spec) * 2.0 / np.sum(win)).tolist()
-        freqs = np.fft.rfftfreq(y.size, d=dt).tolist()
+        mag_arr = np.abs(spec) * 2.0 / np.sum(win)
+        freqs_arr = np.fft.rfftfreq(y.size, d=dt)
         # 找主频（跳过直流）
-        peak_idx = int(np.argmax(mag[1:])) + 1 if len(mag) > 1 else 0
+        peak_idx = int(np.argmax(mag_arr[1:])) + 1 if mag_arr.size > 1 else 0
+        peak_freq = float(freqs_arr[peak_idx]) if peak_idx < freqs_arr.size else 0.0
+        peak_mag = float(mag_arr[peak_idx]) if peak_idx < mag_arr.size else 0.0
+        # 频点过多时按峰值包络压缩至 ≤ 8000 点，防止长时段高频 FFT 卡死前端
+        max_bins = 8000
+        if mag_arr.size > max_bins:
+            step = int(math.ceil(mag_arr.size / float(max_bins)))
+            n_blk = mag_arr.size // step
+            usable = n_blk * step
+            blk_mag = mag_arr[:usable].reshape(n_blk, step)
+            blk_arg = np.argmax(blk_mag, axis=1)
+            pick = np.arange(n_blk, dtype=np.int64) * step + blk_arg
+            if usable < mag_arr.size:
+                tail_i = usable + int(np.argmax(mag_arr[usable:]))
+                pick = np.append(pick, tail_i)
+            freqs = freqs_arr[pick].tolist()
+            mag = mag_arr[pick].tolist()
+        else:
+            freqs = freqs_arr.tolist()
+            mag = mag_arr.tolist()
         out.append({
             'axis': ax,
             'key': key,
@@ -2632,8 +2849,8 @@ def compute_fft(req: FftReq):
             'unit': sig.unit or '',
             'freqs': freqs,
             'mag': mag,
-            'peakFreq': float(freqs[peak_idx]) if peak_idx < len(freqs) else 0.0,
-            'peakMag': float(mag[peak_idx]) if peak_idx < len(mag) else 0.0,
+            'peakFreq': peak_freq,
+            'peakMag': peak_mag,
         })
     return {'fs': fs, 'nPoints': int(sel.size), 'dt': dt, 'spectra': out}
 
@@ -2654,12 +2871,22 @@ def _safe_eval_math_ast(expr_str, env_arrays):
     import operator
 
     tree = ast.parse(expr_str, mode='eval')
+    if sum(1 for _ in ast.walk(tree)) > 64:
+        raise ValueError('公式过于复杂（最多允许 64 个语法节点）')
+
+    def _safe_pow(a, b):
+        if isinstance(b, (int, float)) and abs(float(b)) > 20:
+            raise ValueError('幂指数绝对值不能超过 20')
+        if isinstance(b, np.ndarray) and np.any(np.abs(b) > 20):
+            raise ValueError('幂指数绝对值不能超过 20')
+        return operator.pow(a, b)
+
     bin_ops = {
         ast.Add: operator.add,
         ast.Sub: operator.sub,
         ast.Mult: operator.mul,
         ast.Div: operator.truediv,
-        ast.Pow: operator.pow,
+        ast.Pow: _safe_pow,
     }
     un_ops = {
         ast.UAdd: operator.pos,
@@ -2749,7 +2976,12 @@ def eval_math_series(req: MathSeriesReq):
     msig = Sig(mkey, lbl, (req.unit or '').strip(), 'analog', 'derived')
     msig.t = res.t[:n_min]
     msig.v = vals
-    res.axes.setdefault(0, {})[mkey] = msig
+    slock = s.get('_lock')
+    if slock is not None:
+        with slock:
+            res.axes.setdefault(0, {})[mkey] = msig
+    else:
+        res.axes.setdefault(0, {})[mkey] = msig
     return {'ok': True, 'axis': 0, 'key': mkey, 'label': lbl, 'unit': msig.unit}
 
 

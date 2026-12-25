@@ -41,20 +41,27 @@ except ImportError:
 # 实际路径在 load_substitution_map() 调用时解析。
 
 _STRUCT_NBY = {1: 1, 2: 2, 4: 4, 8: 8}
+_SUB_MAP_CACHE = {}
 
 
 def load_substitution_map(path=None):
-    """加载单字节替换表（decode.txt，128 项置换）"""
+    """加载单字节替换表（decode.txt，128 项置换），按 (path, mtime) 缓存。"""
     p = path or paths.decode_txt_path()
     if not os.path.exists(p):
         raise FileNotFoundError(
             '找不到 decode.txt: %s\n'
             '请用环境变量 SEC_MAP 指定，或放到 %s'
             % (p, os.path.join(paths.RESOURCES_DIR, 'decode.txt')))
-    with open(p, 'r') as f:
+    ap = os.path.abspath(p)
+    mtime = os.path.getmtime(ap)
+    cached = _SUB_MAP_CACHE.get(ap)
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    with open(ap, 'r', encoding='utf-8') as f:
         tbl = [int(x) for x in f.read().strip().split(',')]
     if len(tbl) != 128:
         raise ValueError('decode.txt 应为 128 项，实际 %d' % len(tbl))
+    _SUB_MAP_CACHE[ap] = (mtime, tbl)
     return tbl
 
 
@@ -69,12 +76,18 @@ def read_sec_raw(path, map_path=None):
     with open(path, 'rb') as f:
         raw = f.read()
 
-    # ---- 解密前三行 ----
+    # ---- 解密前三行（兼容 \r\n 与 \n）----
     lines, pos = [], 0
-    for _ in range(3):
-        end = raw.index(b'\r\n', pos)
-        lines.append(''.join(chr(table[b]) for b in raw[pos:end]))
-        pos = end + 2
+    for line_no in range(3):
+        end = raw.find(b'\n', pos)
+        if end < 0:
+            raise ValueError('.sec 文件头不完整（缺少第 %d 行分隔符）' % (line_no + 1))
+        seg = raw[pos:end - 1] if (end > pos and raw[end - 1] == 13) else raw[pos:end]
+        try:
+            lines.append(''.join(chr(table[b]) for b in seg))
+        except IndexError as exc:
+            raise ValueError('.sec 文件头包含非法字节，可能文件已损坏或解密表不匹配') from exc
+        pos = end + 1
 
     meta_line, trig_line, chan_line = lines
 

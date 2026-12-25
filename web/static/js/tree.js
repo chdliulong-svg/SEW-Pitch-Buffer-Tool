@@ -1,8 +1,48 @@
 'use strict';
 
 // ============================================================
-// 信号树
+// 信号树（含星标常用信号收藏）
 // ============================================================
+const FAV_SIG_STORAGE_KEY = 'spot_fav_sigs_v1';
+function loadFavSignals() {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(FAV_SIG_STORAGE_KEY) : null;
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : []);
+  } catch (e) {
+    return new Set();
+  }
+}
+function saveFavSignals(set) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FAV_SIG_STORAGE_KEY, JSON.stringify(Array.from(set)));
+    }
+  } catch (e) {}
+}
+S.favSignals = S.favSignals || loadFavSignals();
+function toggleFavSignal(key) {
+  if (!key) return false;
+  const on = !S.favSignals.has(key);
+  if (on) S.favSignals.add(key);
+  else S.favSignals.delete(key);
+  saveFavSignals(S.favSignals);
+  if (elTree && elTree.querySelectorAll) {
+    elTree.querySelectorAll('.sig-item').forEach((it) => {
+      if (it.dataset && it.dataset.key === key) {
+        it.dataset.fav = on ? '1' : '0';
+        const btn = it.querySelector('.sig-fav');
+        if (btn) {
+          btn.classList.toggle('is-fav', on);
+          btn.textContent = on ? '★' : '☆';
+        }
+      }
+    });
+  }
+  if (S.filterCat === 'fav') applyFilter();
+  return on;
+}
+
 function createSigItem(ax, g, sig, isFault, hasChildren) {
   const item = document.createElement('div');
   let cls = 'sig-item';
@@ -30,6 +70,7 @@ function createSigItem(ax, g, sig, isFault, hasChildren) {
   item.dataset.group = g.group || '';
   item.dataset.fired = sig.triggered ? '1' : '0';
   item.dataset.changed = sig.changed ? '1' : '0';
+  item.dataset.fav = (S.favSignals && S.favSignals.has(sig.key)) ? '1' : '0';
   const axTxt = ax.axis === 0 ? '主控 0' : `轴${ax.axis} ${ax.axis}`;
   item.dataset.searchText = [axTxt, g.label || g.group || '', sig.key || '', sig.label || '', sig.code || ''].join(' ').toLowerCase();
   item.draggable = true;
@@ -102,6 +143,18 @@ function createSigItem(ax, g, sig, isFault, hasChildren) {
 
   const acts = document.createElement('span');
   acts.className = 'sig-acts';
+
+  const favOn = !!(S.favSignals && S.favSignals.has(sig.key));
+  const favBtn = document.createElement('button');
+  favBtn.className = 'sig-act-btn sig-fav' + (favOn ? ' is-fav' : '');
+  favBtn.type = 'button';
+  favBtn.textContent = favOn ? '★' : '☆';
+  favBtn.title = '收藏/取消收藏到「⭐常用」';
+  favBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    toggleFavSignal(sig.key);
+  });
+  acts.appendChild(favBtn);
 
   const addBtn = document.createElement('button');
   addBtn.className = 'sig-add sig-act-btn';
@@ -288,19 +341,45 @@ function esc(s) {
 // 过滤（空格多词组合 + 分类胶囊 + 清空按钮 + Esc）
 const elFilter = $('filter');
 const elBtnClearFilter = $('btnClearFilter');
+let _filterDebounceTimer = null;
 if (elFilter) {
   elFilter.addEventListener('input', (e) => {
     S.filterText = e.target.value.trim().toLowerCase();
     if (elBtnClearFilter) elBtnClearFilter.hidden = !S.filterText;
-    applyFilter();
+    if (_filterDebounceTimer) clearTimeout(_filterDebounceTimer);
+    if (!S.filterText) {
+      applyFilter();
+    } else {
+      _filterDebounceTimer = setTimeout(() => {
+        _filterDebounceTimer = null;
+        applyFilter();
+      }, 120);
+    }
   });
   elFilter.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && elFilter.value) {
       e.preventDefault();
       elFilter.value = '';
       S.filterText = '';
+      if (_filterDebounceTimer) { clearTimeout(_filterDebounceTimer); _filterDebounceTimer = null; }
       if (elBtnClearFilter) elBtnClearFilter.hidden = true;
       applyFilter();
+    } else if (e.key === 'Enter' && elTree && elTree.querySelectorAll) {
+      const items = elTree.querySelectorAll('.sig-item');
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it.style.display === 'none') continue;
+        const ax = parseInt(it.dataset.axis, 10);
+        const key = it.dataset.key;
+        const sig = findSig(ax, key);
+        if (sig) {
+          e.preventDefault();
+          const newPage = $('chkAppend') ? !$('chkAppend').checked : false;
+          selectSignalItem(it, ax, sig);
+          addCurve({ axis: ax, key: sig.key, label: sig.label, unit: sig.unit }, newPage);
+          break;
+        }
+      }
     }
   });
 }
@@ -326,6 +405,7 @@ if (elTreePills && elTreePills.addEventListener) {
 
 function matchSigCategory(it, cat) {
   if (!cat || cat === 'all') return true;
+  if (cat === 'fav') return it.dataset.fav === '1';
   if (cat === 'fired') return it.dataset.fired === '1';
   if (cat === 'changed') return it.dataset.changed === '1';
   if (cat === 'plotted') return it.classList.contains('plotted');
@@ -346,6 +426,25 @@ function applyFilter() {
   const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const cat = S.filterCat || 'all';
   const activeFilter = !!(tokens.length || cat !== 'all');
+  if (activeFilter && !S._filterSavedFold) {
+    S._filterSavedFold = {
+      axes: Array.from(elTree.querySelectorAll('.axis-node')).map((n) => {
+        const h = n.querySelector('.axis-head');
+        const gw = n.querySelector('.groups');
+        return { n, open: !!(h && h.classList.contains('open')), disp: gw ? gw.style.display : '' };
+      }),
+      groups: Array.from(elTree.querySelectorAll('.group-node')).map((g) => {
+        const h = g.querySelector('.group-head');
+        const sl = g.querySelector('.sig-list');
+        return { g, open: !!(h && h.classList.contains('open')), slOpen: !!(sl && sl.classList.contains('open')) };
+      }),
+      words: Array.from(elTree.querySelectorAll('.word-node')).map((wn) => {
+        const cwrap = wn.querySelector('.bit-children');
+        const caret = wn.querySelector('.word-caret');
+        return { wn, open: !!(cwrap && cwrap.classList.contains('open')), caretOpen: !!(caret && caret.classList.contains('open')) };
+      }),
+    };
+  }
   elTree.querySelectorAll('.sig-item').forEach((it) => {
     const hay = ((it.dataset && it.dataset.searchText) || '') + ' ' + (it.textContent || '').toLowerCase();
     const textOk = !tokens.length || tokens.every((tk) => hay.indexOf(tk) >= 0);
@@ -390,6 +489,28 @@ function applyFilter() {
       if (gw) gw.style.display = 'block';
     }
   });
+  if (!activeFilter && S._filterSavedFold) {
+    const snap = S._filterSavedFold;
+    S._filterSavedFold = null;
+    snap.axes.forEach((a) => {
+      const h = a.n.querySelector('.axis-head');
+      const gw = a.n.querySelector('.groups');
+      if (h) h.classList.toggle('open', a.open);
+      if (gw) gw.style.display = a.disp;
+    });
+    snap.groups.forEach((g) => {
+      const h = g.g.querySelector('.group-head');
+      const sl = g.g.querySelector('.sig-list');
+      if (h) h.classList.toggle('open', g.open);
+      if (sl) sl.classList.toggle('open', g.slOpen);
+    });
+    snap.words.forEach((w) => {
+      const cwrap = w.wn.querySelector('.bit-children');
+      const caret = w.wn.querySelector('.word-caret');
+      if (cwrap) cwrap.classList.toggle('open', w.open);
+      if (caret) caret.classList.toggle('open', w.caretOpen);
+    });
+  }
 }
 
 // ============================================================
